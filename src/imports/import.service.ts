@@ -48,7 +48,7 @@ import { PersistQuestionValidationError } from './validators/persist-question.va
 import { QuestionPersistenceService } from './persistence/question-persistence.service';
 import { FailedQuestionService } from './persistence/failed-question.service';
 import { FailedQuestionDocument } from './schemas/failed-question.schema';
-import { shuffleImportOptions } from './utils/shuffle-options.util';
+import { alignOptionsToSource } from './utils/source-option-alignment.util';
 import { resolveCorrectAnswerLabel } from './utils/extract-correct-answer-label.util';
 import {
   ImportImageMaterializeError,
@@ -1597,18 +1597,30 @@ export class ImportService {
     const { number: _ignoredQuestionNumber, ...aiOutput } = output;
     void _ignoredQuestionNumber;
 
+    // PDF is the source of truth: restore the PDF's option labels (and make
+    // correctAnswer follow its option) if the model relabelled/reordered them.
+    const alignment = alignOptionsToSource(aiOutput, matched.question);
+    if (alignment.status === 'repaired') {
+      this.logger.warn(`[enrich] Q${matched.number}: ${alignment.note}`);
+    } else if (alignment.status === 'unmatched') {
+      this.logger.warn(
+        `[enrich] Q${matched.number}: PDF option check — ${alignment.note}`,
+      );
+    }
+    const alignedOutput = alignment.output;
+
     const answerResolution = resolveCorrectAnswerLabel(
-      aiOutput.correctAnswer,
+      alignedOutput.correctAnswer,
       matched.solution,
     );
     if (answerResolution.overridden) {
       this.logger.warn(
-        `[enrich] Q${matched.number}: overriding model correctAnswer="${aiOutput.correctAnswer}" with solution label="${answerResolution.label}"`,
+        `[enrich] Q${matched.number}: overriding model correctAnswer="${alignedOutput.correctAnswer}" with solution label="${answerResolution.label}"`,
       );
     }
 
     const correctedOutput = {
-      ...aiOutput,
+      ...alignedOutput,
       correctAnswer: answerResolution.label,
     };
 
@@ -1619,12 +1631,10 @@ export class ImportService {
           NEET_BUSINESS_VALIDATOR_CONFIG,
         );
 
-    const mapped = this.questionMapper.map(validated, mapperMetadata, matched);
-
-    return {
-      ...mapped,
-      options: shuffleImportOptions(mapped.options),
-    };
+    // Option order is preserved exactly as laid out in the source PDF
+    // (a, b, c, d). Never reorder: statement-based questions such as
+    // "both (a) and (b)" depend on their position.
+    return this.questionMapper.map(validated, mapperMetadata, matched);
   }
 
   private warnIfCorrectAnswerCollapsedToA(
@@ -1642,7 +1652,7 @@ export class ImportService {
 
     if (share >= 0.75) {
       this.logger.warn(
-        `[enrich] Chunk ${chunkIndex}: ${aCount}/${batchOutputs.length} model correctAnswer values are "a" (${Math.round(share * 100)}%). Solution-label override + option shuffle will still run.`,
+        `[enrich] Chunk ${chunkIndex}: ${aCount}/${batchOutputs.length} model correctAnswer values are "a" (${Math.round(share * 100)}%). Solution-label override will still run.`,
       );
     }
   }

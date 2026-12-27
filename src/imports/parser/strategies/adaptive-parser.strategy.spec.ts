@@ -262,4 +262,49 @@ Sol.2.(b) leftover fragment without a number prefix that should reattach
     ).toBe(true);
     expect(result.data.length).toBeGreaterThan(0);
   });
+
+  it('parses inline "Answer Key:" papers into questions with solutions', async () => {
+    detectStructure.mockResolvedValue({
+      ...numberedStructure,
+      questionPattern: {
+        type: 'numbered',
+        regex: '^\\\\item\\[(\\d+)\\.\\]',
+        exampleMatch: '\\item[19.]',
+      },
+      solutionPattern: { location: 'inline', matchesQuestionNumbering: true },
+    });
+
+    const markdown = [
+      '\\begin{itemize}',
+      '\\item[19.] First stem',
+      '\\begin{itemize}',
+      '\\item[(a)] one',
+      '\\item[(b)] two',
+      '\\item[(c)] three',
+      '\\item[(d)] Both (a) and (b)',
+      '\\end{itemize}',
+      'Answer Key: (d)',
+      'Explanation: first',
+      '\\item[23.] Second stem',
+      '\\begin{itemize}',
+      '\\item[(a)] one',
+      '\\item[(b)] two',
+      '\\item[(c)] three',
+      '\\item[(d)] four',
+      '\\end{itemize}',
+      'Answer Key: (b)',
+      'Explanation: second',
+      '\\end{itemize}',
+    ].join('\n');
+
+    const result = await strategy.parseWithResult(markdown);
+
+    expect(result.errors).toEqual([]);
+    expect(result.data.map(item => item.number)).toEqual([19, 23]);
+    expect(result.data[0].question).not.toContain('Answer Key');
+    expect(result.data[0].solution).toBe('Answer Key: (d)\nExplanation: first');
+    expect(result.data[1].solution).toBe(
+      'Answer Key: (b)\nExplanation: second',
+    );
+  });
 });

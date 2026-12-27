@@ -11,6 +11,7 @@ import { StructureDetectorService } from '../structure-detector.service';
 import { normalizeDocumentStructure } from '../document-structure.normalizer';
 import { DocumentStructure } from '../../types/document-structure';
 import { MatchedQuestion } from '../../types/matched-question';
+import { splitInlineAnswerKeyBlocks } from '../inline-answer-key.util';
 import { splitRepeatedInlineNumbering } from '../inline-duplicate-split.util';
 import { splitHeaderlessAlternateSolutions } from '../headerless-solution-split.util';
 import { reattachOrphanSolutionFragments } from '../orphan-solution-reattach.util';
@@ -153,9 +154,25 @@ export class AdaptiveParserStrategy extends BaseQuestionPaperParser {
       // 1) same numbering repeated 1..N then 1..N again
       // 2) alternate prefixes after the last question (e.g. Q.48. … Sol.48.(d))
       if (document.solutionsSection.length === 0) {
-        const split = splitRepeatedInlineNumbering(questions);
+        // Inline-answer-key papers ("Answer Key: (c)" + "Explanation:" under
+        // each question): the label starts that question's solution.
+        const inlineAnswerKey = splitInlineAnswerKeyBlocks(questions);
+        const split = inlineAnswerKey.split
+          ? { split: false as const, questions, solutions: [] }
+          : splitRepeatedInlineNumbering(questions);
 
-        if (split.split) {
+        if (inlineAnswerKey.split) {
+          questions = inlineAnswerKey.questions;
+          solutions = inlineAnswerKey.solutions;
+          allWarnings.push({
+            code: 'STRUCTURE_DETECTION',
+            message:
+              '[Structure Detection] Inline "Answer Key:" labels detected; split each question block into question + solution.',
+          });
+          this.logger.warn(
+            `[adaptive-parser] Inline answer-key split: ${questions.length} question(s) + ${solutions.length} solution(s)`,
+          );
+        } else if (split.split) {
           questions = split.questions;
           solutions = split.solutions;
           allWarnings.push({

@@ -48,4 +48,12 @@ describe('resolveCorrectAnswerLabel', () => {
       sourceLabel: null,
     });
   });
+
+  it('reads inline "Answer Key: (x)" labels', () => {
+    expect(
+      extractCorrectAnswerLabel(
+        'Answer Key: (d)\nExplanation: both (a) and (b)',
+      ),
+    ).toBe('d');
+  });
 });

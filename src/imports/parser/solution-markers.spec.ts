@@ -50,4 +50,36 @@ describe('findSolutionMarker', () => {
 
     expect(findSolutionMarker(markdown)).toBe('## ANSWERS AND SOLUTIONS');
   });
+
+  it('ignores per-question "Answer Key: (x)" labels so they do not split the paper', () => {
+    const markdown = [
+      '\\item[1.] Q one',
+      'Answer Key: (c)',
+      'Explanation: because',
+      '\\item[2.] Q two',
+      'Answer Key: (a)',
+      'Explanation: since',
+    ].join('\n');
+
+    expect(findSolutionMarker(markdown)).toBeUndefined();
+  });
+
+  it('still honours an "Answer Key" section heading', () => {
+    const markdown = '1. Q one\n2. Q two\n\nAnswer Key\n1. (a)\n2. (b)';
+
+    expect(findSolutionMarker(markdown)).toBe('Answer Key');
+  });
+
+  it('still honours other markers alongside inline answer-key labels', () => {
+    const markdown = [
+      '1. Q',
+      'Answer Key: (c)',
+      '2. Q',
+      'Answer Key: (a)',
+      '## SOLUTIONS',
+      '1. x',
+    ].join('\n');
+
+    expect(findSolutionMarker(markdown)).toBe('## SOLUTIONS');
+  });
 });

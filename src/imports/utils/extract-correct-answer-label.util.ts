@@ -23,6 +23,8 @@ export function extractCorrectAnswerLabel(
   const text = solution.trim();
 
   const patterns: RegExp[] = [
+    // Answer Key: (c) — per-question label in inline-answer-key papers
+    /^[ \t]*Answer Key[ \t]*:[ \t]*\(?([a-d])\)?(?=[\s.,;]|$)/im,
     // Sol.48.(d) … / Sol.1.(a)
     /\bSol\.\s*\d+\s*\.\s*\(([a-d])\)/i,
     // Answer: (c) / Ans. c / Correct answer: b

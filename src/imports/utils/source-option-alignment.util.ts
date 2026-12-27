@@ -19,7 +19,9 @@ export type SourceOptions = Record<OptionLabel, string>;
 /** Minimum Dice similarity for a model option to count as "the same" PDF option. */
 export const OPTION_MATCH_THRESHOLD = 0.8;
 
-const OPTION_LINE = /^\s*\(([a-dA-D])\)\s*(.*)$/;
+// Plain `(a) text` or Mathpix itemize `\item[(a)] text`.
+const OPTION_LINE = /^\s*(?:\\item\[\(([a-dA-D])\)\]|\(([a-dA-D])\))\s*(.*)$/;
+const LIST_WRAPPER_LINE = /^\s*\\(?:begin|end)\{itemize\*?\}\s*$/;
 
 /**
  * Parses the (a)-(d) option block of a question. Returns null unless exactly
@@ -41,8 +43,8 @@ export function parseSourceOptions(
     if (match) {
       labelled.push({
         line: index,
-        label: match[1].toLowerCase() as OptionLabel,
-        text: match[2],
+        label: (match[1] ?? match[2]).toLowerCase() as OptionLabel,
+        text: match[3],
       });
     }
   });
@@ -64,7 +66,7 @@ export function parseSourceOptions(
 
     // Continuation lines belong to the option until the first blank line.
     for (let index = entry.line + 1; index < nextLine; index += 1) {
-      if (!lines[index].trim()) {
+      if (!lines[index].trim() || LIST_WRAPPER_LINE.test(lines[index])) {
         break;
       }
       parts.push(lines[index]);

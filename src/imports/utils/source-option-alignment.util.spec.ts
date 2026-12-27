@@ -38,6 +38,33 @@ describe('parseSourceOptions', () => {
     expect(result?.d).toBe('four');
   });
 
+  it('parses Mathpix itemize options and stops at the list wrapper', () => {
+    const result = parseSourceOptions(
+      [
+        'Stem',
+        '\\begin{itemize}',
+        '\\item[(a)] A only',
+        '\\item[(b)] B only',
+        '\\item[(c)] C only',
+        '\\item[(d)] Both A and B',
+        '\\end{itemize}',
+      ].join('\n'),
+    );
+    expect(result).toEqual({
+      a: 'A only',
+      b: 'B only',
+      c: 'C only',
+      d: 'Both A and B',
+    });
+  });
+
+  it('ignores itemize statement markers that are not (a)-(d)', () => {
+    const result = parseSourceOptions(
+      '\\item[I.] Family\n\\item[II.] Genus\n\\item[(a)] w\n\\item[(b)] x\n\\item[(c)] y\n\\item[(d)] z',
+    );
+    expect(result?.a).toBe('w');
+  });
+
   it('returns null when options are missing or out of order', () => {
     expect(parseSourceOptions('no options here')).toBeNull();
     expect(parseSourceOptions('(a) 1\n(b) 2\n(c) 3')).toBeNull();
@@ -86,6 +113,26 @@ describe('alignOptionsToSource', () => {
     };
     const result = alignOptionsToSource(output, markdown);
     expect(result.status).toBe('aligned');
+  });
+
+  it('repairs relabelled options in a Mathpix itemize question', () => {
+    const itemize = [
+      'Stem',
+      '\\begin{itemize}',
+      '\\item[(a)] A only',
+      '\\item[(b)] B only',
+      '\\item[(c)] C only',
+      '\\item[(d)] Both A and B',
+      '\\end{itemize}',
+    ].join('\n');
+    const output = {
+      options: options(['Both A and B', 'A only', 'B only', 'C only']),
+      correctAnswer: 'a',
+    };
+    const result = alignOptionsToSource(output, itemize);
+    expect(result.status).toBe('repaired');
+    expect(result.output.options).toEqual(options(texts));
+    expect(result.output.correctAnswer).toBe('d');
   });
 
   it('does not touch output when option text cannot be tied to the PDF', () => {

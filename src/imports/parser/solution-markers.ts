@@ -1,3 +1,10 @@
+import { hasInlineAnswerKeyLabels } from './inline-answer-key.util';
+
+const ANSWER_KEY_HEADING_MARKERS: ReadonlySet<string> = new Set([
+  'Answer Key',
+  'ANSWER KEY',
+]);
+
 /**
  * Markers that already selected the solutions section before LaTeX answer
  * headings were added. Order is the priority: the first one present wins,
@@ -49,8 +56,15 @@ export const KNOWN_SOLUTION_MARKERS = [
  * and the earliest one in the document wins.
  */
 export function findSolutionMarker(markdown: string): string | undefined {
-  const legacy = LEGACY_SOLUTION_MARKERS.find(marker =>
-    markdown.includes(marker),
+  // Inline-answer-key papers repeat "Answer Key: (x)" under every question.
+  // There "Answer Key" is a per-question label, not a section heading, so it
+  // must not split the document. Other papers are unaffected.
+  const skipAnswerKeyHeading = hasInlineAnswerKeyLabels(markdown);
+
+  const legacy = LEGACY_SOLUTION_MARKERS.find(
+    marker =>
+      markdown.includes(marker) &&
+      !(skipAnswerKeyHeading && ANSWER_KEY_HEADING_MARKERS.has(marker)),
   );
   if (legacy) {
     return legacy;

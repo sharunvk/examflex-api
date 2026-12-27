@@ -179,8 +179,9 @@ describe('MockTestAttemptsService', () => {
     findById: jest.fn(),
     create: jest.fn(),
     updateOne: jest.fn(),
+    deleteOne: jest.fn(),
   };
-  const mockTestModel: any = { findById: jest.fn() };
+  const mockTestModel: any = { findById: jest.fn(), exists: jest.fn() };
   const questionModel: any = { find: jest.fn() };
   const imageUrlResolver = {
     resolveMany: jest.fn().mockResolvedValue([null, null, null]),
@@ -232,6 +233,12 @@ describe('MockTestAttemptsService', () => {
     attemptModel.create.mockReset();
     attemptModel.updateOne.mockReset();
     mockTestModel.findById.mockReset();
+    mockTestModel.exists.mockReset();
+    mockTestModel.exists.mockResolvedValue({ _id: 'paper' });
+    attemptModel.deleteOne.mockReset();
+    attemptModel.deleteOne.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+    });
     questionModel.find.mockReset();
     imageUrlResolver.resolveMany.mockResolvedValue([null, null, null]);
     analyticsService.invalidateDashboardCache.mockResolvedValue(undefined);
@@ -295,6 +302,40 @@ describe('MockTestAttemptsService', () => {
         service.startAttempt({ mockTestId: TEST_ID }, USER_ID),
       ).rejects.toThrow(ForbiddenException);
       expect(attemptModel.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses an archived paper before creating anything', async () => {
+      mockTestModel.findById.mockReturnValue(
+        chainable(makeTest({ archivedAt: new Date() })),
+      );
+
+      await expect(
+        service.startAttempt({ mockTestId: TEST_ID }, USER_ID),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { details: { code: 'PAPER_ARCHIVED' } },
+      });
+      expect(attemptModel.create).not.toHaveBeenCalled();
+    });
+
+    it('removes the new attempt if the paper was archived or deleted meanwhile', async () => {
+      mockTestModel.findById.mockReturnValue(chainable(makeTest()));
+      mockTestModel.exists.mockResolvedValue(null);
+      attemptModel.findOne.mockReturnValue(chainable(null));
+      attemptModel.create.mockResolvedValue(makeAttempt({ _id: ATTEMPT_ID }));
+
+      await expect(
+        service.startAttempt({ mockTestId: TEST_ID }, USER_ID),
+      ).rejects.toMatchObject({
+        response: { details: { code: 'PAPER_ARCHIVED' } },
+      });
+      expect(mockTestModel.exists).toHaveBeenCalledWith(
+        expect.objectContaining({
+          archivedAt: null,
+          isDeleted: { $ne: true },
+        }),
+      );
+      expect(attemptModel.deleteOne).toHaveBeenCalledWith({ _id: ATTEMPT_ID });
     });
 
     it('ENFORCED allow with entitlement → proceeds past access gate', async () => {

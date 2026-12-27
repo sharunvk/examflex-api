@@ -191,6 +191,16 @@ export class MockTest {
   @Prop({ default: false })
   isDeleted: boolean;
 
+  /**
+   * Set while an admin has archived the paper: no new attempts, and only users
+   * who already attempted it still see it. Absent means not archived.
+   */
+  @Prop()
+  archivedAt?: Date;
+
+  @Prop({ type: Types.ObjectId, ref: 'User' })
+  archivedBy?: Types.ObjectId;
+
   @Prop({ type: Types.ObjectId, ref: 'User' })
   createdBy?: Types.ObjectId;
 

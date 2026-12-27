@@ -421,12 +421,15 @@ export class SprintTestsService {
     const skip = (validPage - 1) * validLimit;
     const query: FilterQuery<MockTestDocument> = {
       paperType: PaperType.SPRINT,
+      // countDocuments does not run the schema's soft-delete find hook.
+      isDeleted: { $ne: true },
     };
     if (examId) {
       query.exam = new Types.ObjectId(examId);
     }
     if (!includeInactive) {
       query.isActive = true;
+      query.$and = [await this.mockTestsService.visiblePaperFilter(userId)];
     }
 
     const [tests, total] = await Promise.all([
@@ -448,17 +451,24 @@ export class SprintTestsService {
       : new Map();
 
     const accessMap = await this.buildAccessMap(userId, tests);
+    const attemptedIds = includeInactive
+      ? await this.mockTestsService.findPaperIdsWithAttempts(tests)
+      : new Set<string>();
     const totalPages = Math.ceil(total / validLimit) || 0;
     return {
       data: tests.map(test => {
         const entry = userActions.get(test._id.toString());
-        return this.toListItem(
+        const item = this.toListItem(
           test,
           entry?.action || UserAttemptAction.START,
           entry?.resumeAttemptId,
           accessMap.get(test._id.toString()),
           entry?.attemptSummary,
         );
+        if (includeInactive) {
+          item.hasAttempts = attemptedIds.has(test._id.toString());
+        }
+        return item;
       }),
       pagination: {
         total,
@@ -485,7 +495,11 @@ export class SprintTestsService {
       .populate('exam', '_id name description')
       .exec();
 
-    if (!test) {
+    if (
+      !test ||
+      (!includeQuestions &&
+        !(await this.mockTestsService.canViewPaper(test, userId)))
+    ) {
       throw new NotFoundException('Sprint test not found');
     }
 
@@ -515,33 +529,6 @@ export class SprintTestsService {
       item.questions = await this.toPublishedQuestions(test);
     }
     return item;
-  }
-
-  async removePublished(
-    id: string,
-    actorUserId?: string,
-  ): Promise<{ message: string }> {
-    if (!Types.ObjectId.isValid(id)) {
-      throw new BadRequestException('Invalid mock test ID');
-    }
-
-    const test = await this.mockTestModel
-      .findOneAndUpdate(
-        { _id: id, paperType: PaperType.SPRINT },
-        {
-          isDeleted: true,
-          isActive: false,
-          ...updatedByFields(actorUserId),
-        },
-        { new: true },
-      )
-      .exec();
-
-    if (!test) {
-      throw new NotFoundException('Sprint test not found');
-    }
-
-    return { message: 'Sprint test deleted successfully' };
   }
 
   private async loadHandPickedQuestions(
@@ -1055,6 +1042,7 @@ export class SprintTestsService {
       userAttemptAction,
       resumeAttemptId,
       attemptSummary,
+      ...(test.archivedAt ? { isArchived: true } : {}),
     };
   }
 

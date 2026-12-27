@@ -86,6 +86,16 @@ export class SprintTestListItemDto {
   @ApiProperty({ enum: UserAttemptAction })
   userAttemptAction: UserAttemptAction;
 
+  @ApiPropertyOptional({
+    description: 'True when an admin has archived the paper.',
+  })
+  isArchived?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Admin lists only: any user has an attempt on this paper.',
+  })
+  hasAttempts?: boolean;
+
   @ApiPropertyOptional()
   resumeAttemptId?: string;
 

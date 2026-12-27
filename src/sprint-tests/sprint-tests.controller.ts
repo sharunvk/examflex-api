@@ -35,6 +35,8 @@ import { UserRole } from '../common/enums/user-role.enum';
 import { UserResponseDto } from '../users/dto/user-response.dto';
 import { PaginationMetaDto } from '../common/dto/api-response.dto';
 import { SprintTestsService } from './sprint-tests.service';
+import { PaperLifecycleService } from '../mock-tests/paper-lifecycle.service';
+import { PaperType } from '../common/enums/paper-type.enum';
 import { CreateSprintDraftDto } from './dto/create-sprint-draft.dto';
 import { PublishSprintDraftDto } from './dto/publish-sprint-draft.dto';
 import { ReplaceSprintQuestionDto } from './dto/replace-sprint-question.dto';
@@ -52,7 +54,10 @@ import { SprintTestListItemDto } from './dto/sprint-test-list-item.dto';
 @ApiBearerAuth('JWT-auth')
 @ApiUnauthorizedResponse({ description: 'JWT required' })
 export class SprintTestsController {
-  constructor(private readonly sprintTestsService: SprintTestsService) {}
+  constructor(
+    private readonly sprintTestsService: SprintTestsService,
+    private readonly lifecycle: PaperLifecycleService,
+  ) {}
 
   @Post('drafts')
   @UseGuards(RolesGuard)
@@ -406,7 +411,7 @@ Students then see it on \`GET /sprint-tests\` and take it with \`POST /mock-test
   @ApiOperation({
     summary: 'Soft delete a published sprint test (Admin)',
     description:
-      'Sets isDeleted and isActive false. Topic-wise and full-exam ids return 404.',
+      'Sets isDeleted and isActive false. Refused with 409 once any attempt exists. Topic-wise and full-exam ids return 404.',
   })
   @ApiParam({ name: 'id', description: 'Published sprint test ID' })
   @ApiOkResponse({ description: 'Sprint test deleted' })
@@ -417,6 +422,7 @@ Students then see it on \`GET /sprint-tests\` and take it with \`POST /mock-test
     @Param('id') id: string,
     @GetUser() user: UserResponseDto,
   ): Promise<{ message: string }> {
-    return this.sprintTestsService.removePublished(id, user.id);
+    await this.lifecycle.softDelete(id, user.id, PaperType.SPRINT);
+    return { message: 'Sprint test deleted successfully' };
   }
 }

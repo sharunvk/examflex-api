@@ -79,6 +79,7 @@ export class TodayService {
         exam: new Types.ObjectId(examId),
         isActive: true,
         isDeleted: { $ne: true },
+        archivedAt: null,
       })
       .sort({ accessMode: -1, createdAt: 1 })
       .select('_id title totalQuestions durationInMinutes exam')

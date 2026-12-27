@@ -165,6 +165,16 @@ export class FullMockTestListItemDto {
   userAttemptAction: UserAttemptAction;
 
   @ApiPropertyOptional({
+    description: 'True when an admin has archived the paper.',
+  })
+  isArchived?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Admin lists only: any user has an attempt on this paper.',
+  })
+  hasAttempts?: boolean;
+
+  @ApiPropertyOptional({
     description: 'Present only when userAttemptAction is RESUME',
     example: '64f123456789abcdef123456',
   })

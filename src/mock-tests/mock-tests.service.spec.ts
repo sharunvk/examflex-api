@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MockTestsService } from './mock-tests.service';
 import { AccessControlService } from '../access/access-control.service';
@@ -126,7 +127,11 @@ describe('MockTestsService', () => {
     create: jest.fn(),
     aggregate: jest.fn(),
   };
-  const attemptModel: any = { find: jest.fn() };
+  const attemptModel: any = {
+    find: jest.fn(),
+    distinct: jest.fn(),
+    exists: jest.fn(),
+  };
   const topicModel: any = { find: jest.fn() };
   const questionModel: any = { aggregate: jest.fn() };
   const imageUrlResolver = {
@@ -189,6 +194,9 @@ describe('MockTestsService', () => {
     mockTestModel.create.mockReset();
     mockTestModel.aggregate.mockReset();
     attemptModel.find.mockReset();
+    attemptModel.distinct.mockReset();
+    attemptModel.distinct.mockReturnValue(chainable([]));
+    attemptModel.exists.mockReset();
     attemptsService.expireOverdueAttempts.mockReset();
     attemptsService.expireOverdueAttempts.mockResolvedValue(0);
     topicModel.find.mockReset();
@@ -577,99 +585,6 @@ describe('MockTestsService', () => {
     });
   });
 
-  describe('updateTopicWise', () => {
-    it('should throw when test not found', async () => {
-      mockTestModel.findOne.mockReturnValue(chainable(null));
-
-      await expect(
-        service.updateTopicWise(TEST_ID, dto, USER_ID),
-      ).rejects.toThrow(NotFoundException);
-    });
-
-    it('should skip resample when selection fields match', async () => {
-      const existing = makeTest({
-        exam: { toString: () => EXAM_ID },
-        subject: { toString: () => SUB_ID },
-        topic: { toString: () => TOP_ID },
-        questionIds: [{ toString: () => Q1 }, { toString: () => Q2 }],
-      });
-      mockTestModel.findOne.mockReturnValueOnce(chainable(existing));
-      mockTestModel.findOneAndUpdate.mockReturnValue(chainable(existing));
-      mockTestModel.findOne.mockReturnValue(chainable(existing));
-
-      await service.updateTopicWise(TEST_ID, dto, USER_ID);
-
-      expect(questionModel.aggregate).not.toHaveBeenCalled();
-    });
-
-    it('should resample when totals change', async () => {
-      const existing = makeTest({
-        totalQuestions: 15,
-        exam: { toString: () => EXAM_ID },
-        subject: { toString: () => SUB_ID },
-        topic: { toString: () => TOP_ID },
-        questionIds: [{ toString: () => Q1 }],
-      });
-      mockTestModel.findOne.mockReturnValueOnce(chainable(existing));
-      questionModel.aggregate
-        .mockResolvedValueOnce(Array.from({ length: 4 }, () => ({ _id: Q1 })))
-        .mockResolvedValueOnce(Array.from({ length: 4 }, () => ({ _id: Q2 })))
-        .mockResolvedValueOnce(
-          Array.from({ length: 2 }, () => ({ _id: ATTEMPT_ID })),
-        );
-      mockTestModel.findOneAndUpdate.mockReturnValue(chainable(existing));
-      mockTestModel.findOne.mockReturnValue(chainable(existing));
-
-      await service.updateTopicWise(
-        TEST_ID,
-        {
-          ...dto,
-          totalQuestions: 10,
-          difficultyDistribution: { easy: 4, medium: 4, hard: 2 },
-        },
-        USER_ID,
-      );
-
-      expect(questionModel.aggregate).toHaveBeenCalled();
-    });
-
-    it('rejects update without a topic', async () => {
-      const existing = makeTest({
-        exam: { toString: () => EXAM_ID },
-        subject: { toString: () => SUB_ID },
-        topic: { toString: () => TOP_ID },
-      });
-      mockTestModel.findOne.mockReturnValueOnce(chainable(existing));
-
-      await expect(
-        service.updateTopicWise(
-          TEST_ID,
-          { ...dto, topic: undefined as unknown as string },
-          USER_ID,
-        ),
-      ).rejects.toMatchObject({ response: { error: 'TOPIC_REQUIRED' } });
-      expect(mockTestModel.findOneAndUpdate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('removeTopicWise', () => {
-    it('should soft-delete', async () => {
-      mockTestModel.findOneAndUpdate.mockReturnValue(chainable(makeTest()));
-
-      await expect(service.removeTopicWise(TEST_ID)).resolves.toEqual({
-        message: 'Mock test deleted successfully',
-      });
-    });
-
-    it('should throw when missing', async () => {
-      mockTestModel.findOneAndUpdate.mockReturnValue(chainable(null));
-
-      await expect(service.removeTopicWise(TEST_ID)).rejects.toThrow(
-        NotFoundException,
-      );
-    });
-  });
-
   describe('getStats', () => {
     it('should aggregate difficulty stats', async () => {
       mockTestModel.countDocuments.mockResolvedValue(5);
@@ -989,6 +904,83 @@ describe('MockTestsService', () => {
       expect(map.get(TEST_ID)?.attemptSummary.attemptCount).toBe(2);
       expect(map.get(TEST_ID)?.attemptSummary.bestScore).toBe(9);
       expect(map.get(TEST_ID)?.attemptSummary.lastAttemptId).toBe(ATTEMPT_ID);
+    });
+  });
+
+  describe('archived paper visibility', () => {
+    const paper = (overrides: Record<string, unknown>) =>
+      makeTest(overrides) as unknown as Parameters<
+        MockTestsService['canViewPaper']
+      >[0];
+
+    it('hides every archived paper from a user with no attempts', async () => {
+      await expect(service.visiblePaperFilter()).resolves.toEqual({
+        archivedAt: null,
+      });
+      await expect(service.visiblePaperFilter('bad')).resolves.toEqual({
+        archivedAt: null,
+      });
+      expect(attemptModel.distinct).not.toHaveBeenCalled();
+      await expect(service.visiblePaperFilter(USER_ID)).resolves.toEqual({
+        archivedAt: null,
+      });
+    });
+
+    it('lets a user see the archived papers they attempted', async () => {
+      attemptModel.distinct.mockReturnValue(chainable([TEST_ID]));
+
+      await expect(service.visiblePaperFilter(USER_ID)).resolves.toEqual({
+        $or: [{ archivedAt: null }, { _id: { $in: [TEST_ID] } }],
+      });
+      expect(attemptModel.distinct).toHaveBeenCalledWith('mockTest', {
+        user: new Types.ObjectId(USER_ID),
+      });
+    });
+
+    it('filters the student list but not the admin list', async () => {
+      mockTestModel.find.mockReturnValue(chainable([]));
+
+      await service.findActive(1, 10);
+      expect(mockTestModel.find.mock.calls[0][0].$and).toEqual([
+        { archivedAt: null },
+      ]);
+      await service.findAll(1, 10, undefined, USER_ID, true);
+      expect(mockTestModel.find.mock.calls[1][0]).not.toHaveProperty('$and');
+    });
+
+    it('flags admin rows with isArchived and hasAttempts', async () => {
+      mockTestModel.find.mockReturnValue(
+        chainable([makeTest({ archivedAt: new Date() })]),
+      );
+      attemptModel.find.mockReturnValue(chainable([]));
+      attemptModel.distinct.mockReturnValue(chainable([TEST_ID]));
+
+      const result = await service.findAll(1, 10, undefined, USER_ID, true);
+
+      expect(result.data[0]).toMatchObject({
+        isArchived: true,
+        hasAttempts: true,
+      });
+    });
+
+    it('checks a single paper against the user attempts', async () => {
+      await expect(service.canViewPaper(paper({}))).resolves.toBe(true);
+      const archived = paper({ archivedAt: new Date() });
+      await expect(service.canViewPaper(archived)).resolves.toBe(false);
+      attemptModel.exists.mockResolvedValueOnce(null);
+      await expect(service.canViewPaper(archived, USER_ID)).resolves.toBe(
+        false,
+      );
+      attemptModel.exists.mockResolvedValueOnce({ _id: ATTEMPT_ID });
+      await expect(service.canViewPaper(archived, USER_ID)).resolves.toBe(true);
+    });
+
+    it('returns 404 for an archived paper the student never attempted', async () => {
+      mockTestModel.findOne.mockReturnValue(
+        chainable(makeTest({ archivedAt: new Date() })),
+      );
+
+      await expect(service.findOne(TEST_ID)).rejects.toThrow(NotFoundException);
     });
   });
 });

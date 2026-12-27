@@ -22,6 +22,8 @@ import {
 } from '../mock-test-attempts/schemas/question.schema';
 import { AccessModule } from '../access/access-control.module';
 import { MistakeBookModule } from '../mistake-book/mistake-book.module';
+import { PaperLifecycleController } from './paper-lifecycle.controller';
+import { PaperLifecycleService } from './paper-lifecycle.service';
 
 @Module({
   imports: [
@@ -42,10 +44,15 @@ import { MistakeBookModule } from '../mistake-book/mistake-book.module';
   ],
   // Drafts must be registered first. Otherwise GET /mock-tests/:id
   // captures /mock-tests/drafts and Mongoose rejects the id "drafts".
-  controllers: [TopicWiseDraftsController, MockTestsController],
-  providers: [MockTestsService, TopicWiseDraftsService],
+  controllers: [
+    TopicWiseDraftsController,
+    MockTestsController,
+    PaperLifecycleController,
+  ],
+  providers: [MockTestsService, TopicWiseDraftsService, PaperLifecycleService],
   exports: [
     MockTestsService,
+    PaperLifecycleService,
     MongooseModule.forFeature([
       { name: MockTest.name, schema: MockTestSchema },
     ]),

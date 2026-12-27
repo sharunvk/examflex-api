@@ -12,4 +12,6 @@ export enum AttemptErrorCode {
   ATTEMPT_ALREADY_ACTIVE = 'ATTEMPT_ALREADY_ACTIVE',
   /** The paper does not allow retakes and was already attempted. */
   RETAKE_NOT_ALLOWED = 'RETAKE_NOT_ALLOWED',
+  /** The paper is archived (or gone), so no new attempt can start. */
+  PAPER_ARCHIVED = 'PAPER_ARCHIVED',
 }

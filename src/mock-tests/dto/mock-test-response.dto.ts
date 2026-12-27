@@ -167,6 +167,18 @@ export class MockTestResponseDto {
   @Expose()
   createdBy?: string;
 
+  @ApiPropertyOptional({
+    description: 'True when an admin has archived the paper.',
+  })
+  @Expose()
+  isArchived?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Admin lists only: any user has an attempt on this paper.',
+  })
+  @Expose()
+  hasAttempts?: boolean;
+
   @ApiProperty({
     description: 'Difficulty distribution of questions',
     type: DifficultyDistributionDto,

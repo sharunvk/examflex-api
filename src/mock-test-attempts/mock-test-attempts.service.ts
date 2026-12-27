@@ -93,6 +93,13 @@ export class MockTestAttemptsService {
     }
   }
 
+  private paperArchivedError(): ConflictException {
+    return new ConflictException({
+      message: 'This test has been archived, so new attempts are closed.',
+      details: { code: AttemptErrorCode.PAPER_ARCHIVED },
+    });
+  }
+
   /** `mockTest` is populated (with paperType) on detail loads; an id otherwise. */
   private mockTestIdOf(
     mockTest: MockTestAttemptDocument['mockTest'] | null | undefined,
@@ -525,6 +532,10 @@ export class MockTestAttemptsService {
       );
     }
 
+    if (test.archivedAt) {
+      throw this.paperArchivedError();
+    }
+
     // Step 2b: Entitlement gate (D-08 / D-13). Resume/submit do not re-check.
     const access = await this.accessControlService.canAccessMockTest(
       userId,
@@ -666,6 +677,18 @@ export class MockTestAttemptsService {
           })
         : undefined,
     });
+
+    // The paper may have been archived or deleted since it was read above.
+    // Delete re-checks attempts after writing, so one side always notices.
+    const stillOpen = await this.mockTestModel.exists({
+      _id: test._id,
+      archivedAt: null,
+      isDeleted: { $ne: true },
+    });
+    if (!stillOpen) {
+      await this.attemptModel.deleteOne({ _id: attempt._id }).exec();
+      throw this.paperArchivedError();
+    }
 
     const lockedRows = await this.loadLockedQuestionRows(
       attempt.questions,

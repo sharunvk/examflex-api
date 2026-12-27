@@ -52,7 +52,6 @@ Every change that touches behaviour ships with tests in the same change. This ap
 - Unit tests mock models and external services (Mongo, Redis, S3, Razorpay, MSG91, Mathpix, DeepSeek). No real network or database. Tests must be deterministic and independent of order.
 - No `any` in new tests where practical. Prefer typed mocks, `jest.Mocked<T>`, or a narrow `as unknown as T` on the smallest expression. (Existing specs use `any` mock models; follow their structure but keep new code typed.)
 - Don't test private implementation details. Test behaviour through the public method.
-- Use the existing e2e setup (`test/`) only for cross-module flows; unit specs are the default.
 
 ## Verification (run only what the change needs)
 

@@ -38,7 +38,6 @@ import {
 import { AccessControlService } from '../access/access-control.service';
 import { AccessDto, toAccessDto } from '../access/to-access-dto';
 import { AccessDecisionReason } from '../common/enums/access-decision-reason.enum';
-import { updatedByFields } from '../common/types/to-actor-object-id';
 import { ImageLike, ImageUrlResolver } from '../aws/s3/image-url.resolver';
 import { questionTagNames } from '../questions/question-tag-names';
 import { sampleTopicWiseQuestionIds } from './topic-wise-question-sampler';
@@ -120,6 +119,10 @@ export class MockTestsService {
       ];
     }
 
+    if (!isAdmin) {
+      query.$and = [await this.visiblePaperFilter(userId)];
+    }
+
     // Execute queries in parallel for better performance
     const findQuery = this.mockTestModel
       .find(query)
@@ -151,6 +154,9 @@ export class MockTestsService {
     }
 
     const accessMap = await this.buildAccessMap(userId, mockTests);
+    const attemptedIds = isAdmin
+      ? await this.findPaperIdsWithAttempts(mockTests)
+      : new Set<string>();
 
     // Calculate pagination metadata
     const totalPages = Math.ceil(total / validLimit);
@@ -163,12 +169,18 @@ export class MockTestsService {
         const entry = userActions.get(testId);
         const access = accessMap.get(testId);
         return isAdmin
-          ? (this.toListItemDto(
-              test,
-              entry?.action ?? UserAttemptAction.START,
-              entry?.resumeAttemptId,
-              access,
-              entry?.attemptSummary,
+          ? (Object.assign(
+              this.toListItemDto(
+                test,
+                entry?.action ?? UserAttemptAction.START,
+                entry?.resumeAttemptId,
+                access,
+                entry?.attemptSummary,
+              ),
+              {
+                isArchived: !!test.archivedAt,
+                hasAttempts: attemptedIds.has(testId),
+              },
             ) as unknown as MockTestResponseDto)
           : this.toResponseDto(
               test,
@@ -186,6 +198,48 @@ export class MockTestsService {
         hasPrevPage,
       },
     };
+  }
+
+  /**
+   * Student catalog rule: an archived paper is listed only for a user who has
+   * an attempt on it. Combine with `$and` so a search `$or` is not replaced.
+   */
+  async visiblePaperFilter(
+    userId?: string,
+  ): Promise<FilterQuery<MockTestDocument>> {
+    const notArchived: FilterQuery<MockTestDocument> = { archivedAt: null };
+    if (!userId || !Types.ObjectId.isValid(userId)) return notArchived;
+
+    const attempted = await this.attemptModel
+      .distinct('mockTest', { user: new Types.ObjectId(userId) })
+      .exec();
+    return attempted.length
+      ? { $or: [notArchived, { _id: { $in: attempted } }] }
+      : notArchived;
+  }
+
+  /** Single paper version of `visiblePaperFilter`. */
+  async canViewPaper(
+    paper: MockTestDocument,
+    userId?: string,
+  ): Promise<boolean> {
+    if (!paper.archivedAt) return true;
+    if (!userId || !Types.ObjectId.isValid(userId)) return false;
+    return !!(await this.attemptModel.exists({
+      user: new Types.ObjectId(userId),
+      mockTest: paper._id,
+    }));
+  }
+
+  /** Which of these papers have any attempt, by any user, in any status. */
+  async findPaperIdsWithAttempts(
+    papers: MockTestDocument[],
+  ): Promise<Set<string>> {
+    if (!papers.length) return new Set();
+    const ids = await this.attemptModel
+      .distinct('mockTest', { mockTest: { $in: papers.map(p => p._id) } })
+      .exec();
+    return new Set(ids.map(id => String(id)));
   }
 
   private filterObjectId(
@@ -246,7 +300,10 @@ export class MockTestsService {
 
     const mockTest = await query.exec();
 
-    if (!mockTest) {
+    if (
+      !mockTest ||
+      (!isAdmin && !(await this.canViewPaper(mockTest, user?.id)))
+    ) {
       throw new NotFoundException(`Mock test with ID "${id}" not found`);
     }
 
@@ -305,86 +362,6 @@ export class MockTestsService {
     } as UserResponseDto);
   }
 
-  async updateTopicWise(
-    id: string,
-    dto: CreateTopicWiseMockTestDto,
-    userId: string,
-  ): Promise<MockTestResponseDto> {
-    const existing = await this.mockTestModel
-      .findOne({ _id: id, ...TOPIC_WISE_FILTER })
-      .exec();
-
-    if (!existing) {
-      throw new NotFoundException(`Mock test with ID "${id}" not found`);
-    }
-
-    this.assertDifficultySum(dto);
-    this.assertTopicRequired(dto.topic);
-    const shouldResample = this.shouldResampleTopicWise(existing, dto);
-    const questionIds = shouldResample
-      ? await this.sampleQuestionIds(dto)
-      : existing.questionIds;
-
-    await this.mockTestModel
-      .findOneAndUpdate(
-        { _id: id, ...TOPIC_WISE_FILTER },
-        {
-          $set: {
-            paperType: PaperType.TOPIC_WISE,
-            accessMode:
-              dto.accessMode ?? existing.accessMode ?? AccessMode.FREE,
-            totalQuestions: dto.totalQuestions,
-            durationInMinutes: dto.durationInMinutes,
-            exam: new Types.ObjectId(dto.exam),
-            subject: new Types.ObjectId(dto.subject),
-            topic: new Types.ObjectId(dto.topic),
-            difficultyDistribution: dto.difficultyDistribution,
-            title: dto.title,
-            description: dto.description,
-            generationMode: dto.generationMode || existing.generationMode,
-            questionIds,
-            marksPerQuestion: dto.marksPerQuestion ?? existing.marksPerQuestion,
-            negativeMarking: dto.negativeMarking ?? existing.negativeMarking,
-            passingScore: dto.passingScore,
-            allowRetake: dto.allowRetake,
-            shuffleOptions: dto.shuffleOptions,
-            showResultsImmediately: dto.showResultsImmediately,
-            ...updatedByFields(userId),
-          },
-        },
-        { new: true },
-      )
-      .exec();
-
-    return this.findOne(id, {
-      id: userId,
-      role: UserRole.ADMIN,
-    } as UserResponseDto);
-  }
-
-  async removeTopicWise(
-    id: string,
-    actorUserId?: string,
-  ): Promise<{ message: string }> {
-    const mockTest = await this.mockTestModel
-      .findOneAndUpdate(
-        { _id: id, ...TOPIC_WISE_FILTER },
-        {
-          isDeleted: true,
-          isActive: false,
-          ...updatedByFields(actorUserId),
-        },
-        { new: true },
-      )
-      .exec();
-
-    if (!mockTest) {
-      throw new NotFoundException(`Mock test with ID "${id}" not found`);
-    }
-
-    return { message: 'Mock test deleted successfully' };
-  }
-
   private assertDifficultySum(dto: CreateTopicWiseMockTestDto) {
     const { easy, medium, hard } = dto.difficultyDistribution;
     const sum = easy + medium + hard;
@@ -403,30 +380,6 @@ export class MockTestsService {
         error: 'TOPIC_REQUIRED',
       });
     }
-  }
-
-  private shouldResampleTopicWise(
-    existing: MockTestDocument,
-    dto: CreateTopicWiseMockTestDto,
-  ): boolean {
-    const existingTopic = existing.topic?.toString() || '';
-    const nextTopic = dto.topic || '';
-    const existingDist = existing.difficultyDistribution || {
-      easy: 0,
-      medium: 0,
-      hard: 0,
-    };
-
-    return (
-      !existing.questionIds?.length ||
-      existing.totalQuestions !== dto.totalQuestions ||
-      existing.exam?.toString() !== dto.exam ||
-      existing.subject?.toString() !== dto.subject ||
-      existingTopic !== nextTopic ||
-      existingDist.easy !== dto.difficultyDistribution.easy ||
-      existingDist.medium !== dto.difficultyDistribution.medium ||
-      existingDist.hard !== dto.difficultyDistribution.hard
-    );
   }
 
   private async sampleQuestionIds(
@@ -663,6 +616,7 @@ export class MockTestsService {
       }
       query.topic = { $in: matchingTopics.map(t => t._id) };
     }
+    query.$and = [await this.visiblePaperFilter(userId)];
 
     const [mockTests, total] = await Promise.all([
       this.mockTestModel
@@ -736,6 +690,8 @@ export class MockTestsService {
       subject: subjectObjectId,
     };
 
+    query.$and = [await this.visiblePaperFilter(userId)];
+
     const [mockTests, total] = await Promise.all([
       this.mockTestModel
         .find(query)
@@ -808,6 +764,8 @@ export class MockTestsService {
       subject: subjectObjectId,
     };
 
+    query.$and = [await this.visiblePaperFilter(userId)];
+
     const [mockTests, total] = await Promise.all([
       this.mockTestModel
         .find(query)
@@ -871,6 +829,8 @@ export class MockTestsService {
       ...TOPIC_WISE_FILTER,
       isActive: true,
     };
+
+    query.$and = [await this.visiblePaperFilter(userId)];
 
     const [mockTests, total] = await Promise.all([
       this.mockTestModel
@@ -1036,6 +996,7 @@ export class MockTestsService {
   ): MockTestResponseDto {
     const obj = mockTest.toObject();
     return new MockTestResponseDto({
+      ...(mockTest.archivedAt ? { isArchived: true } : {}),
       id: obj.id,
       accessMode: obj.accessMode ?? AccessMode.FREE,
       access: access ?? this.defaultAccessDto(obj.accessMode),
@@ -1064,6 +1025,7 @@ export class MockTestsService {
       updatedAt: obj.updatedAt,
       userAttemptAction: userAttemptAction || UserAttemptAction.START,
       resumeAttemptId,
+      ...(mockTest.archivedAt ? { isArchived: true } : {}),
     });
   }
 
@@ -1136,6 +1098,7 @@ export class MockTestsService {
       userAttemptAction: userAttemptAction || UserAttemptAction.START,
       resumeAttemptId,
       attemptSummary,
+      ...(mockTest.archivedAt ? { isArchived: true } : {}),
     });
   }
 

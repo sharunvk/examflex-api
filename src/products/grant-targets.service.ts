@@ -280,6 +280,8 @@ export class GrantTargetsService {
       filter._id = { $in: ids };
       return filter;
     }
+    // Archived papers cannot be picked, but existing grants still resolve above.
+    filter.archivedAt = null;
     if (!search) return filter;
 
     const fullRx = contains(search);

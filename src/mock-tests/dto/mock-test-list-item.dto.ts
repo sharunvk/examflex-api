@@ -249,6 +249,18 @@ export class MockTestListItemDto {
   @Type(() => AttemptSummaryDto)
   attemptSummary?: AttemptSummaryDto;
 
+  @ApiPropertyOptional({
+    description: 'True when an admin has archived the paper.',
+  })
+  @Expose()
+  isArchived?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Admin lists only: any user has an attempt on this paper.',
+  })
+  @Expose()
+  hasAttempts?: boolean;
+
   // Exclude sensitive fields from response
   @Exclude()
   questionIds: string[];

@@ -653,12 +653,15 @@ export class FullMockTestsService {
 
     const query: FilterQuery<MockTestDocument> = {
       paperType: PaperType.FULL_EXAM,
+      // countDocuments does not run the schema's soft-delete find hook.
+      isDeleted: { $ne: true },
     };
     if (examId) {
       query.exam = new Types.ObjectId(examId);
     }
     if (!includeInactive) {
       query.isActive = true;
+      query.$and = [await this.mockTestsService.visiblePaperFilter(userId)];
     }
 
     const [tests, total] = await Promise.all([
@@ -680,6 +683,9 @@ export class FullMockTestsService {
       : Promise.resolve(new Map()));
 
     const accessMap = await this.buildAccessMap(userId, tests);
+    const attemptedIds = includeInactive
+      ? await this.mockTestsService.findPaperIdsWithAttempts(tests)
+      : new Set<string>();
     const totalPages = Math.ceil(total / validLimit) || 0;
 
     return {
@@ -694,6 +700,7 @@ export class FullMockTestsService {
         );
         if (includeInactive) {
           item.courseCutoffs = this.toCourseCutoffDtos(test);
+          item.hasAttempts = attemptedIds.has(test._id.toString());
         }
         return item;
       }),
@@ -725,7 +732,11 @@ export class FullMockTestsService {
       .populate('exam', '_id name description')
       .exec();
 
-    if (!test) {
+    if (
+      !test ||
+      (!includeQuestions &&
+        !(await this.mockTestsService.canViewPaper(test, userId)))
+    ) {
       throw new NotFoundException('Full mock test not found');
     }
 
@@ -1117,6 +1128,7 @@ export class FullMockTestsService {
       userAttemptAction,
       resumeAttemptId,
       attemptSummary,
+      ...(test.archivedAt ? { isArchived: true } : {}),
     };
   }
 

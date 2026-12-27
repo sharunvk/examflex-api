@@ -111,7 +111,12 @@ describe('SprintTestsService', () => {
     updateOne: jest.fn(),
     countDocuments: jest.fn(),
   };
-  const mockTestsService = { getUserAttemptActions: jest.fn() };
+  const mockTestsService = {
+    getUserAttemptActions: jest.fn(),
+    visiblePaperFilter: jest.fn().mockResolvedValue({ archivedAt: null }),
+    canViewPaper: jest.fn().mockResolvedValue(true),
+    findPaperIdsWithAttempts: jest.fn().mockResolvedValue(new Set<string>()),
+  };
   const imageUrlResolver = {
     resolveMany: jest.fn().mockResolvedValue([null, null, null]),
   };
@@ -584,6 +589,7 @@ describe('SprintTestsService', () => {
     const result = await service.listPublished(undefined, 1, 10, USER_ID, true);
     expect(mockTestModel.find).toHaveBeenCalledWith({
       paperType: PaperType.SPRINT,
+      isDeleted: { $ne: true },
     });
     expect(result.data[0].userAttemptAction).toBe(UserAttemptAction.START);
     expect(result.data[0].totalMarks).toBe(10);
@@ -593,15 +599,29 @@ describe('SprintTestsService', () => {
     });
   });
 
-  it('soft-deletes only a sprint paper', async () => {
-    mockTestModel.findOneAndUpdate.mockReturnValue(
-      chainable({ _id: new Types.ObjectId(TEST_ID) }),
+  it('applies the archive rule to students and hasAttempts to admins', async () => {
+    mockTestModel.find.mockReturnValue(
+      chainable([
+        {
+          _id: new Types.ObjectId(TEST_ID),
+          archivedAt: new Date(),
+          totalQuestions: 10,
+          marksPerQuestion: 1,
+        },
+      ]),
     );
-    await service.removePublished(TEST_ID);
-    expect(mockTestModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: TEST_ID, paperType: PaperType.SPRINT },
-      { isDeleted: true, isActive: false },
-      { new: true },
+    mockTestModel.countDocuments.mockReturnValue(chainable(1));
+    mockTestsService.getUserAttemptActions.mockResolvedValue(new Map());
+
+    const student = await service.listPublished(undefined, 1, 10, USER_ID);
+    expect(mockTestModel.find).toHaveBeenLastCalledWith(
+      expect.objectContaining({ $and: [{ archivedAt: null }] }),
     );
+    expect(student.data[0]).toMatchObject({ isArchived: true });
+    expect(student.data[0]).not.toHaveProperty('hasAttempts');
+
+    mockTestsService.findPaperIdsWithAttempts.mockResolvedValueOnce(new Set());
+    const admin = await service.listPublished(undefined, 1, 10, USER_ID, true);
+    expect(admin.data[0].hasAttempts).toBe(false);
   });
 });

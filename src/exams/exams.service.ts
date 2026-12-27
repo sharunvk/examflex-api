@@ -195,6 +195,7 @@ export class ExamsService {
                   $expr: { $eq: ['$exam', '$$examId'] },
                   isActive: true,
                   isDeleted: false,
+                  archivedAt: null,
                   paperType: {
                     $in: [
                       PaperType.TOPIC_WISE,

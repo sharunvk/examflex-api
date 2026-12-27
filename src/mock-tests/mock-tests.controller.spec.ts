@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { MockTestsController } from './mock-tests.controller';
 import { MockTestsService } from './mock-tests.service';
+import { PaperLifecycleService } from './paper-lifecycle.service';
+import { PaperType } from '../common/enums/paper-type.enum';
+import { ForbiddenException } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { UserRole } from '../common/enums/user-role.enum';
@@ -16,9 +19,8 @@ describe('MockTestsController', () => {
     findByExamAndSubject: jest.fn(),
     findOne: jest.fn(),
     createTopicWise: jest.fn(),
-    updateTopicWise: jest.fn(),
-    removeTopicWise: jest.fn(),
   };
+  const lifecycle = { softDelete: jest.fn() };
 
   const user = { id: 'u1', role: UserRole.USER };
   const admin = { id: 'a1', role: UserRole.ADMIN };
@@ -27,7 +29,10 @@ describe('MockTestsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [MockTestsController],
-      providers: [{ provide: MockTestsService, useValue: mockTestsService }],
+      providers: [
+        { provide: MockTestsService, useValue: mockTestsService },
+        { provide: PaperLifecycleService, useValue: lifecycle },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
@@ -85,10 +90,6 @@ describe('MockTestsController', () => {
     mockTestsService.findByExamAndSubject.mockResolvedValue(page);
     mockTestsService.findOne.mockResolvedValue({ id: 't1' });
     mockTestsService.createTopicWise.mockResolvedValue({ id: 't1' });
-    mockTestsService.updateTopicWise.mockResolvedValue({ id: 't1' });
-    mockTestsService.removeTopicWise.mockResolvedValue({
-      message: 'Mock test deleted successfully',
-    });
 
     await expect(controller.getStats()).resolves.toMatchObject({
       data: { totalTests: 1 },
@@ -122,11 +123,14 @@ describe('MockTestsController', () => {
     await expect(
       controller.create({} as any, admin as any),
     ).resolves.toMatchObject({ data: { id: 't1' } });
-    await expect(
-      controller.update('t1', {} as any, admin as any),
-    ).resolves.toMatchObject({ data: { id: 't1' } });
+    expect(() => controller.update()).toThrow(ForbiddenException);
     await expect(controller.remove('t1', admin as any)).resolves.toEqual({
       message: 'Mock test deleted successfully',
     });
+    expect(lifecycle.softDelete).toHaveBeenCalledWith(
+      't1',
+      admin.id,
+      PaperType.TOPIC_WISE,
+    );
   });
 });

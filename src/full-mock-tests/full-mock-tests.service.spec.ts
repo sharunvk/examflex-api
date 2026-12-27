@@ -173,7 +173,12 @@ describe('FullMockTestsService', () => {
         realSelection.arrangePaperQuestions(questions, subjects, isSessionWise),
     ),
   };
-  const mockTestsService = { getUserAttemptActions: jest.fn() };
+  const mockTestsService = {
+    getUserAttemptActions: jest.fn(),
+    visiblePaperFilter: jest.fn().mockResolvedValue({ archivedAt: null }),
+    canViewPaper: jest.fn().mockResolvedValue(true),
+    findPaperIdsWithAttempts: jest.fn().mockResolvedValue(new Set<string>()),
+  };
   const imageUrlResolver = {
     resolveMany: jest.fn().mockResolvedValue([null, null, null]),
   };
@@ -1480,6 +1485,37 @@ describe('FullMockTestsService', () => {
       const result = await service.findOnePublished(TEST_ID, USER_ID);
       expect(result.id).toBe(TEST_ID);
       expect(result.subjects).toBeUndefined();
+    });
+
+    it('hides an archived paper from a student who never attempted it', async () => {
+      mockTestModel.findOne.mockReturnValue(chainable(published));
+      mockTestsService.canViewPaper.mockResolvedValueOnce(false);
+
+      await expect(service.findOnePublished(TEST_ID, USER_ID)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('applies the archive rule to students and hasAttempts to admins', async () => {
+      mockTestModel.find.mockReturnValue(chainable([published]));
+      mockTestsService.getUserAttemptActions.mockResolvedValue(new Map());
+
+      await service.listPublished(undefined, 1, 10, USER_ID);
+      expect(mockTestModel.find).toHaveBeenLastCalledWith(
+        expect.objectContaining({ $and: [{ archivedAt: null }] }),
+      );
+
+      mockTestsService.findPaperIdsWithAttempts.mockResolvedValueOnce(
+        new Set([TEST_ID]),
+      );
+      const admin = await service.listPublished(
+        undefined,
+        1,
+        10,
+        USER_ID,
+        true,
+      );
+      expect(admin.data[0].hasAttempts).toBe(true);
     });
 
     it('exposes correctAnswer only on the admin published view', async () => {

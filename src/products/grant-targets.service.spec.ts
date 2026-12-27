@@ -261,4 +261,24 @@ describe('GrantTargetsService', () => {
       { id: PAPER_ID, label: `Sprint · ${PAPER_ID}` },
     ]);
   });
+
+  it('leaves archived papers out of the picker but still labels them', async () => {
+    mockTestModel.find.mockReturnValue(chain([]));
+    mockTestModel.countDocuments.mockReturnValue({
+      exec: () => Promise.resolve(0),
+    });
+
+    await service.search({ scopeType: EntitlementScopeType.MOCK_TEST });
+    expect(mockTestModel.find.mock.calls[0][0]).toMatchObject({
+      archivedAt: null,
+    });
+
+    await service.search({
+      scopeType: EntitlementScopeType.MOCK_TEST,
+      ids: new Types.ObjectId().toString(),
+    });
+    expect(mockTestModel.find.mock.calls[1][0]).not.toHaveProperty(
+      'archivedAt',
+    );
+  });
 });

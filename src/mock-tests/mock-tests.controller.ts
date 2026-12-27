@@ -10,6 +10,7 @@ import {
   UseGuards,
   ParseIntPipe,
   DefaultValuePipe,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -22,6 +23,8 @@ import {
   ApiNotFoundResponse,
 } from '@nestjs/swagger';
 import { MockTestsService } from './mock-tests.service';
+import { PaperLifecycleService } from './paper-lifecycle.service';
+import { PaperType } from '../common/enums/paper-type.enum';
 import { MockTestResponseDto } from './dto/mock-test-response.dto';
 import { MockTestListItemDto } from './dto/mock-test-list-item.dto';
 import { PaginationMetaDto } from '../common/dto/api-response.dto';
@@ -38,7 +41,10 @@ import { CreateTopicWiseMockTestDto } from './dto/create-topic-wise-mock-test.dt
 @UseGuards(JwtAuthGuard) // All routes require authentication
 @ApiBearerAuth('JWT-auth')
 export class MockTestsController {
-  constructor(private readonly mockTestsService: MockTestsService) {}
+  constructor(
+    private readonly mockTestsService: MockTestsService,
+    private readonly lifecycle: PaperLifecycleService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -533,33 +539,28 @@ export class MockTestsController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.ADMIN)
   @ApiOperation({
-    summary:
-      'Update a topic-wise mock test and re-sample questions (Admin only)',
+    summary: 'Disabled: published tests cannot be edited',
+    description: 'Always 403. Rename with PATCH /admin/papers/{id}/title.',
+    deprecated: true,
   })
-  async update(
-    @Param('id') id: string,
-    @Body() dto: CreateTopicWiseMockTestDto,
-    @GetUser() user: UserResponseDto,
-  ): Promise<{ message: string; data: MockTestResponseDto }> {
-    const mockTest = await this.mockTestsService.updateTopicWise(
-      id,
-      dto,
-      user.id,
-    );
-    return {
-      message: 'Mock test updated successfully',
-      data: mockTest,
-    };
+  update(): never {
+    throw new ForbiddenException({
+      message: 'Published tests cannot be edited. Only the title can change.',
+      details: { code: 'PAPER_NOT_EDITABLE' },
+    });
   }
 
   @Delete(':id')
   @UseGuards(RolesGuard)
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Soft delete a topic-wise mock test (Admin only)' })
+  @ApiOperation({
+    summary: 'Soft delete a topic-wise mock test with no attempts (Admin only)',
+  })
   async remove(
     @Param('id') id: string,
     @GetUser() user: UserResponseDto,
   ): Promise<{ message: string }> {
-    return this.mockTestsService.removeTopicWise(id, user.id);
+    await this.lifecycle.softDelete(id, user.id, PaperType.TOPIC_WISE);
+    return { message: 'Mock test deleted successfully' };
   }
 }

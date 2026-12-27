@@ -211,6 +211,64 @@ describe('TopicWiseDraftsService', () => {
     expect(result.status).toBe('REVIEW');
   });
 
+  it('restricts sampling to the selected tags', async () => {
+    activeExam();
+    questionModel.aggregate.mockResolvedValue(
+      ids(10).map(id => questionRow(id)),
+    );
+    draftModel.create.mockImplementation(async (payload: any) =>
+      makeDraft({ questions: payload.questions }),
+    );
+    const tagA = new Types.ObjectId().toString();
+    const tagB = new Types.ObjectId().toString();
+
+    await service.createDraft(
+      {
+        exam: EXAM_ID,
+        subject: SUB_ID,
+        topic: TOP_ID,
+        totalQuestions: 10,
+        durationInMinutes: 15,
+        difficultyDistribution: { easy: 10, medium: 0, hard: 0 },
+        tagIds: [tagA, tagB],
+      },
+      USER_ID,
+    );
+
+    const match = questionModel.aggregate.mock.calls[0][0][0].$match;
+    expect(match.tags.$in.map((id: Types.ObjectId) => id.toString())).toEqual([
+      tagA,
+      tagB,
+    ]);
+  });
+
+  it('does not filter by tag when none are selected', async () => {
+    for (const tagIds of [undefined, []]) {
+      questionModel.aggregate.mockReset();
+      activeExam();
+      questionModel.aggregate.mockResolvedValue(
+        ids(10).map(id => questionRow(id)),
+      );
+      draftModel.create.mockImplementation(async (payload: any) =>
+        makeDraft({ questions: payload.questions }),
+      );
+      await service.createDraft(
+        {
+          exam: EXAM_ID,
+          subject: SUB_ID,
+          topic: TOP_ID,
+          totalQuestions: 10,
+          durationInMinutes: 15,
+          difficultyDistribution: { easy: 10, medium: 0, hard: 0 },
+          tagIds,
+        },
+        USER_ID,
+      );
+      const match = questionModel.aggregate.mock.calls[0][0][0].$match;
+      expect(match).not.toHaveProperty('tags');
+    }
+  });
+
   it('saves nothing when the bank is short', async () => {
     activeExam();
     questionModel.aggregate.mockResolvedValue([questionRow(Q1)]);

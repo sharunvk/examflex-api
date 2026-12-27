@@ -49,7 +49,15 @@ describe('QuestionsController', () => {
 
   it('findAll wraps paginated data', async () => {
     service.findAll.mockResolvedValue({ data: [question], pagination });
-    const result = await controller.findAll(1, 10, 's', 't', 'e', 'president');
+    const result = await controller.findAll(
+      1,
+      10,
+      's',
+      't',
+      'e',
+      'president',
+      'tag1',
+    );
     expect(service.findAll).toHaveBeenCalledWith(
       1,
       10,
@@ -57,6 +65,7 @@ describe('QuestionsController', () => {
       't',
       'e',
       'president',
+      'tag1',
     );
     expect(result.data).toEqual([question]);
   });

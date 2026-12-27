@@ -6,6 +6,8 @@ export interface TopicWiseSampleInput {
   exam: string;
   subject: string;
   topic: string;
+  /** Optional: only sample questions carrying at least one of these tags. */
+  tagIds?: string[];
   difficultyDistribution: { easy: number; medium: number; hard: number };
 }
 
@@ -39,6 +41,11 @@ export async function sampleTopicWiseQuestionIds(
     isActive: true,
     isDeleted: { $ne: true },
   };
+  if (input.tagIds?.length) {
+    baseMatch.tags = {
+      $in: input.tagIds.map(id => new Types.ObjectId(id)),
+    };
+  }
 
   const levels = (['easy', 'medium', 'hard'] as const).filter(
     level => input.difficultyDistribution[level] > 0,

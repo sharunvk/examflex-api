@@ -54,6 +54,18 @@ export class CreateTopicWiseDraftDto {
   @IsMongoId()
   topic?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Sampled path only. Restricts the pool to questions carrying at least one of these tags. Ignored when questionIds is set.',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(50)
+  @IsMongoId({ each: true })
+  tagIds?: string[];
+
   @ApiPropertyOptional({ type: DifficultyDistributionInputDto })
   @ValidateIf((dto: CreateTopicWiseDraftDto) => !dto.questionIds?.length)
   @ValidateNested()

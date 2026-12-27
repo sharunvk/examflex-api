@@ -17,7 +17,10 @@ import { ParserWarning, ParserError } from './types/parser-result';
 import { DocumentStructure } from './types/document-structure';
 import { DeepseekService } from './llm/deepseek.service';
 import { DeepseekLlmResult } from './llm/deepseek.types';
-import { AiOutputValidator } from './validators/ai-output.validator';
+import {
+  AiOutputValidator,
+  InvalidBatchItem,
+} from './validators/ai-output.validator';
 import { BusinessValidator } from './validators/business.validator';
 import {
   QuestionMapper,
@@ -49,7 +52,11 @@ import { QuestionPersistenceService } from './persistence/question-persistence.s
 import { FailedQuestionService } from './persistence/failed-question.service';
 import { FailedQuestionDocument } from './schemas/failed-question.schema';
 import { alignOptionsToSource } from './utils/source-option-alignment.util';
-import { resolveCorrectAnswerLabel } from './utils/extract-correct-answer-label.util';
+import {
+  extractCorrectAnswerLabel,
+  resolveCorrectAnswerLabel,
+} from './utils/extract-correct-answer-label.util';
+import { splitStemAndOptions } from './utils/split-stem-options.util';
 import {
   ImportImageMaterializeError,
   ImportImageStorageService,
@@ -116,7 +123,12 @@ const ENRICH_MAX_QUESTIONS_PER_CHUNK_WITH_THINKING = 5;
  * Bump when question-boundary rules change. Cached parses from an older
  * revision are discarded on the next enrich and rebuilt from the markdown.
  */
-export const MATCHED_QUESTION_CACHE_REVISION = 3;
+export const MATCHED_QUESTION_CACHE_REVISION = 4;
+
+type ChunkResponseResult = ChunkEnrichResult & {
+  /** Questions whose model output failed the schema; worth asking again. */
+  retryable: MatchedQuestion[];
+};
 
 export interface StartEnrichUploadResult {
   uploadId: string;
@@ -955,9 +967,12 @@ export class ImportService {
       `[enrich] Chunk ${chunk.chunkIndex} (attempt ${currentAttempt}/${maxRetries}): sending ${chunk.questions.length} question(s) to DeepSeek [${numbers}]`,
     );
 
+    // The model echoes `number` back, so it must be unique within the request.
+    const requestQuestions = this.withUniqueNumbers(chunk.questions);
+
     try {
       const llmResult = await this.deepseekService.extractQuestionsBatch(
-        chunk.questions,
+        requestQuestions,
         { thinking, promptEnhancers },
       );
 
@@ -971,12 +986,46 @@ export class ImportService {
         );
       }
 
-      return await this.processChunkResponse(
+      const { retryable, ...result } = await this.processChunkResponse(
         chunk,
+        requestQuestions,
         llmResult,
         mapperMetadata,
         uploadId,
       );
+
+      if (retryable.length === 0 || currentAttempt >= maxRetries) {
+        return result;
+      }
+
+      // Ask again for the failed questions only; keep what already succeeded.
+      await this.sleep(Math.min(1000 * Math.pow(2, currentAttempt - 1), 10000));
+      const retried = await this.processChunkWithRetry(
+        {
+          ...chunk,
+          questions: retryable,
+          estimatedTokens: this.questionChunker.estimateTotalTokens(retryable),
+        },
+        maxRetries,
+        mapperMetadata,
+        uploadId,
+        thinking,
+        currentAttempt + 1,
+        promptEnhancers,
+      );
+      const retriedIndices = new Set(retryable.map(q => q.index));
+
+      return {
+        questions: [...result.questions, ...retried.questions],
+        enrichedIndices: [
+          ...result.enrichedIndices,
+          ...retried.enrichedIndices,
+        ],
+        errors: [
+          ...result.errors.filter(e => !retriedIndices.has(e.index)),
+          ...retried.errors,
+        ],
+      };
     } catch (error) {
       const duration = Date.now() - chunkStartedAt;
       const message =
@@ -1106,64 +1155,99 @@ export class ImportService {
     };
   }
 
+  /** Renumbers 1..n for the request when a chunk repeats a question number. */
+  private withUniqueNumbers(questions: MatchedQuestion[]): MatchedQuestion[] {
+    const numbers = new Set(questions.map(question => question.number));
+    if (numbers.size === questions.length) {
+      return questions;
+    }
+    return questions.map((question, position) => ({
+      ...question,
+      number: position + 1,
+    }));
+  }
+
   /**
    * Process successful chunk response
    */
   private async processChunkResponse(
     chunk: QuestionChunk,
+    requestQuestions: MatchedQuestion[],
     llmResult: DeepseekLlmResult,
     mapperMetadata: QuestionMapperMetadata,
     uploadId?: string,
-  ): Promise<ChunkEnrichResult> {
+  ): Promise<ChunkResponseResult> {
     const questions: ImportQuestion[] = [];
     const errors: EnrichError[] = [];
     const enrichedIndices: number[] = [];
 
+    const invalid: InvalidBatchItem[] = [];
+    const retryable: MatchedQuestion[] = [];
     const batchOutputs = this.aiOutputValidator
-      .validateBatch(llmResult.content, {
-        chunkIndex: chunk.chunkIndex,
-        questionNumbers: chunk.questions.map(question => question.number),
-        finishReason: llmResult.finishReason,
-        completionTokens: llmResult.completionTokens,
-        responseChars: llmResult.content.length,
-      })
+      .validateBatch(
+        llmResult.content,
+        {
+          chunkIndex: chunk.chunkIndex,
+          questionNumbers: chunk.questions.map(question => question.number),
+          finishReason: llmResult.finishReason,
+          completionTokens: llmResult.completionTokens,
+          responseChars: llmResult.content.length,
+        },
+        item => invalid.push(item),
+      )
       .sort((left, right) => left.number - right.number);
+
+    const matchedByRequestNumber = new Map(
+      requestQuestions.map((request, position) => [
+        request.number,
+        chunk.questions[position],
+      ]),
+    );
     const returnedNumbers = new Set(batchOutputs.map(output => output.number));
 
-    // Check for missing questions in LLM response
-    for (const matched of chunk.questions) {
-      if (!returnedNumbers.has(matched.number)) {
-        const message = `Question ${matched.number} missing from batch LLM response.`;
-        errors.push({
-          index: matched.index!,
-          number: matched.number,
-          matchedQuestion: matched,
-          stage: 'llm',
-          message,
-          questionDraft: this.buildMetadataQuestionShell(mapperMetadata, {
-            questionMarkdown: matched.question,
-            solutionMarkdown: matched.solution,
-          }),
-        });
-        this.logger.error(`[enrich] ${message}`);
+    // Questions the response lacks: either rejected by the schema or omitted
+    for (const [requestNumber, matched] of matchedByRequestNumber) {
+      if (returnedNumbers.has(requestNumber)) {
+        continue;
       }
-    }
 
-    const matchedByNumber = new Map(
-      chunk.questions.map(question => [question.number, question]),
-    );
+      const rejected = invalid.find(item => item.number === requestNumber);
+      const message = rejected
+        ? `Question ${matched.number} failed schema validation: ${rejected.details.join('; ')}`
+        : `Question ${matched.number} missing from batch LLM response.`;
+      // An unreadable rejected entry may be this question, so retry it too.
+      if (invalid.length > 0) {
+        retryable.push(matched);
+      }
+      errors.push({
+        index: matched.index!,
+        number: matched.number,
+        matchedQuestion: matched,
+        stage: rejected ? 'zod' : 'llm',
+        message,
+        questionDraft: this.buildMetadataQuestionShell(mapperMetadata, {
+          questionMarkdown: matched.question,
+          solutionMarkdown: matched.solution,
+        }),
+      });
+      this.logger.error(`[enrich] ${message}`);
+    }
 
     this.warnIfCorrectAnswerCollapsedToA(chunk.chunkIndex, batchOutputs);
 
+    const processed = new Set<number>();
+
     // Process each output from LLM
     for (const output of batchOutputs) {
+      const matched = matchedByRequestNumber.get(output.number);
+
+      // Ignore unknown numbers and a question returned twice.
+      if (!matched || processed.has(output.number)) {
+        continue;
+      }
+      processed.add(output.number);
+
       try {
-        const matched = matchedByNumber.get(output.number);
-
-        if (!matched) {
-          continue;
-        }
-
         const question = await this.processBatchItem(
           output,
           matched,
@@ -1173,32 +1257,29 @@ export class ImportService {
         questions.push(question);
         enrichedIndices.push(matched.index!);
         this.logger.log(
-          `[enrich] Question ${output.number} enriched successfully`,
+          `[enrich] Question ${matched.number} enriched successfully`,
         );
       } catch (error) {
-        const enrichError = this.toEnrichError(output.number, error);
-        const matched = matchedByNumber.get(output.number);
+        const enrichError = this.toEnrichError(matched.number, error);
 
         errors.push({
           ...enrichError,
-          index: matched?.index,
+          index: matched.index,
           matchedQuestion: matched,
-          questionDraft:
-            matched &&
-            this.buildQuestionDraftOnFailure(
-              output,
-              matched,
-              mapperMetadata,
-              error,
-            ),
+          questionDraft: this.buildQuestionDraftOnFailure(
+            output,
+            matched,
+            mapperMetadata,
+            error,
+          ),
         });
         this.logger.error(
-          `[enrich] Question ${output.number} failed at stage=${enrichError.stage}: ${enrichError.message}`,
+          `[enrich] Question ${matched.number} failed at stage=${enrichError.stage}: ${enrichError.message}`,
         );
       }
     }
 
-    return { questions, errors, enrichedIndices };
+    return { questions, errors, enrichedIndices, retryable };
   }
 
   /**
@@ -1709,20 +1790,27 @@ export class ImportService {
       { length: NEET_BUSINESS_VALIDATOR_CONFIG.optionCount },
       () => randomUUID(),
     );
+    const source = splitStemAndOptions(options?.questionMarkdown);
+    const answerLabel = extractCorrectAnswerLabel(options?.solutionMarkdown);
+    const answerId = answerLabel
+      ? optionIds[
+          NEET_BUSINESS_VALIDATOR_CONFIG.optionLabels.indexOf(answerLabel)
+        ]
+      : '';
 
     return {
       questionText: {
         en: {
-          text: options?.questionMarkdown ?? '',
+          text: source.stem,
           image: null,
         },
         ml: { text: null, image: null },
       },
       optionType: 'text',
-      options: optionIds.map(id => ({
+      options: optionIds.map((id, position) => ({
         id,
         type: 'text' as const,
-        en: '',
+        en: source.options[position] ?? '',
         ml: null,
       })),
       explanation: {
@@ -1730,7 +1818,7 @@ export class ImportService {
         ml: null,
         image: null,
       },
-      correctAnswer: optionIds[0],
+      correctAnswer: answerId,
       subject: metadata.subjectId,
       topic: metadata.topicId,
       exams: [...metadata.examIds],
@@ -1829,15 +1917,14 @@ export class ImportService {
     const incomingCorrectIndex = incomingOptions.findIndex(
       option => option?.id === draft.correctAnswer,
     );
+    // Stays empty when unknown, so the admin has to choose it.
     const correctAnswer = options.some(
       option => option.id === draft.correctAnswer,
     )
       ? draft.correctAnswer!
       : incomingCorrectIndex >= 0 && incomingCorrectIndex < options.length
         ? options[incomingCorrectIndex].id
-        : options.some(option => option.id === shell.correctAnswer)
-          ? shell.correctAnswer
-          : options[0]?.id || shell.correctAnswer;
+        : shell.correctAnswer;
 
     return {
       ...shell,

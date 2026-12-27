@@ -34,6 +34,9 @@ export function extractCorrectAnswerLabel(
     /\boption\s*\(([a-d])\)\s+is\s+correct\b/i,
     // Short key line at the top: "(c)" or "1. (b)"
     /^(?:\d+\.\s*)?\(([a-d])\)(?:\s|$|[.:,])/im,
+    // Answer-key entry: "A [NCERT] …" or "C (three). …". Only an exam-source
+    // tag or a spelled-out count, so "A (adenine)." or "C [H+]" never match.
+    /^([A-D])\s*(?=\[[^\]\n]*(?:NCERT|NEET|AIPMT|Exemplar)[^\]\n]*\]|\((?:one|two|three|four)\))/,
   ];
 
   for (const pattern of patterns) {

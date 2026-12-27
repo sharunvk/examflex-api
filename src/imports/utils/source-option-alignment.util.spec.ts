@@ -157,3 +157,27 @@ describe('alignOptionsToSource', () => {
     expect(alignOptionsToSource(output, undefined).status).toBe('skipped');
   });
 });
+
+describe('alignOptionsToSource with case-only differences', () => {
+  it('follows the correct option when the model reorders them', () => {
+    const source =
+      'Stem\n(a) mangifera indica\n(b) Mangifera Indica\n(c) mangifera Indica\n(d) Mangifera indica';
+    const texts = [
+      'Mangifera indica',
+      'mangifera indica',
+      'Mangifera Indica',
+      'mangifera Indica',
+    ];
+
+    const result = alignOptionsToSource(
+      {
+        options: texts.map((text, i) => ({ label: 'abcd'[i], text })),
+        correctAnswer: 'a',
+      },
+      source,
+    );
+
+    expect(result.status).toBe('repaired');
+    expect(result.output.correctAnswer).toBe('d');
+  });
+});

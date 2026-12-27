@@ -78,14 +78,16 @@ export function parseSourceOptions(
   return result;
 }
 
-export function normalizeOptionText(text: string): string {
+export function normalizeOptionText(text: string, keepCase = false): string {
   const withoutImages = (text ?? '')
     .replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
     .replace(/\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}/g, ' ');
 
-  return stripLatexToPlain(withoutImages)
-    .replace(/[^\p{L}\p{N}]+/gu, '')
-    .toLowerCase();
+  const plain = stripLatexToPlain(withoutImages, keepCase).replace(
+    /[^\p{L}\p{N}]+/gu,
+    '',
+  );
+  return keepCase ? plain : plain.toLowerCase();
 }
 
 function bigrams(value: string): Map<string, number> {
@@ -144,9 +146,13 @@ export function alignOptionsToSource<T extends AlignableOutput>(
     return skipped;
   }
 
+  // Options that differ only by case must be compared case-sensitively.
+  const keepCase =
+    new Set(LABELS.map(label => normalizeOptionText(source[label]))).size !==
+    LABELS.length;
   const sourceNormalized = LABELS.map(label => ({
     label,
-    text: normalizeOptionText(source[label]),
+    text: normalizeOptionText(source[label], keepCase),
   }));
 
   // Image-only / empty options, or identical options, cannot be compared.
@@ -162,7 +168,7 @@ export function alignOptionsToSource<T extends AlignableOutput>(
   const unmatched: string[] = [];
 
   for (const option of output.options) {
-    const normalized = normalizeOptionText(option.text);
+    const normalized = normalizeOptionText(option.text, keepCase);
     let best: { label: OptionLabel; score: number } | null = null;
 
     for (const entry of sourceNormalized) {

@@ -47,8 +47,9 @@ export class BusinessValidator {
       }
     }
 
+    // Case matters: "Mangifera indica" / "mangifera Indica", "Aa" / "aa".
     const optionTexts = output.options.map(option =>
-      option.text.trim().toLowerCase(),
+      option.text.trim().replace(/\s+/g, ' '),
     );
     const uniqueTexts = new Set(optionTexts);
 

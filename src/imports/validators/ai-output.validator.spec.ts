@@ -63,3 +63,37 @@ describe('AiOutputValidator', () => {
     expect(() => validator.validateBatch('not-json')).toThrow(/not valid JSON/);
   });
 });
+
+describe('AiOutputValidator per-question batch validation', () => {
+  const validator = new AiOutputValidator();
+  const good = {
+    number: 1,
+    questionText: 'Q',
+    options: [{ label: 'a', text: 'A' }],
+    correctAnswer: 'a',
+    explanation: 'E',
+    difficultyLevel: 'easy',
+  };
+
+  it('returns valid entries and reports the rest', () => {
+    const onInvalid = jest.fn();
+    const raw = JSON.stringify({
+      questions: [good, { ...good, number: 2, options: [] }, null],
+    });
+
+    const valid = validator.validateBatch(raw, {}, onInvalid);
+
+    expect(valid.map(q => q.number)).toEqual([1]);
+    expect(onInvalid.mock.calls.map(([item]) => item.number)).toEqual([
+      2,
+      undefined,
+    ]);
+    expect(onInvalid.mock.calls[0][0].details[0]).toContain('options');
+  });
+
+  it('still rejects a broken envelope', () => {
+    expect(() =>
+      validator.validateBatch('{"questions":[]}', {}, jest.fn()),
+    ).toThrow(/schema validation/);
+  });
+});

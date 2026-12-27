@@ -37,3 +37,14 @@ describe('MarkdownParserService', () => {
     expect(result.solutionsSection).toBe('sol');
   });
 });
+
+describe('MarkdownParserService heading cut', () => {
+  it('drops the dangling section opener before the marker', () => {
+    const parsed = new MarkdownParserService().parse(
+      '1. Q\n\n\\section*{Answer Key}\n1. A',
+      { solutionsHeader: 'Answer Key' },
+    );
+
+    expect(parsed.questionsSection).toBe('1. Q');
+  });
+});

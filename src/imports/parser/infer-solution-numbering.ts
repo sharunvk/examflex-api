@@ -26,6 +26,12 @@ const CANDIDATE_PATTERNS: Array<{
     type: 'labeled',
   },
   { regex: /^(\d+)\s*\.\s/, source: '^(\\d+)\\s*\\.\\s', type: 'numbered' },
+  {
+    // "1: C (three)." — only when an option letter follows the colon
+    regex: /^(\d+)\s*:\s*(?=\(?[A-Da-d]\b)/,
+    source: '^(\\d+)\\s*:\\s*(?=\\(?[A-Da-d]\\b)',
+    type: 'numbered',
+  },
   { regex: /^## Q(\d+)\.\s/i, source: '^## Q(\\d+)\\.\\s', type: 'labeled' },
   { regex: /^Q\.(\d+)\.\s/i, source: '^Q\\.(\\d+)\\.\\s', type: 'labeled' },
   { regex: /^Q(\d+)\.\s/i, source: '^Q(\\d+)\\.\\s', type: 'labeled' },

@@ -126,7 +126,7 @@ export const ImportQuestionSchema = z
     }
 
     const optionTexts = question.options
-      .map(option => option.en?.trim().toLowerCase())
+      .map(option => option.en?.trim().replace(/\s+/g, ' '))
       .filter(Boolean);
     const uniqueOptionTexts = new Set(optionTexts);
 

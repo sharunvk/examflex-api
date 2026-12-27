@@ -67,3 +67,15 @@ Sol.50.(a) Third
     });
   });
 });
+
+describe('inferSolutionNumberingRegex with colon numbering', () => {
+  it('matches "1: C"', () => {
+    const inferred = inferSolutionNumberingRegex('1: C (x).\n2: B (y).');
+
+    expect(inferred?.regex).toBe('^(\\d+)\\s*:\\s*(?=\\(?[A-Da-d]\\b)');
+  });
+
+  it('ignores colon lines that are not answers', () => {
+    expect(inferSolutionNumberingRegex('1: some ratio\n2: another')).toBeNull();
+  });
+});

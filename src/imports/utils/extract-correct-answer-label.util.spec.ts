@@ -57,3 +57,24 @@ describe('resolveCorrectAnswerLabel', () => {
     ).toBe('d');
   });
 });
+
+describe('extractCorrectAnswerLabel on answer-key entries', () => {
+  it.each([
+    ['A [NCERT] Both are true.', 'a'],
+    ['C (three). II, III and IV are correct.', 'c'],
+    ['B (two). I is wrong.', 'b'],
+  ])('reads %j', (solution, label) => {
+    expect(extractCorrectAnswerLabel(solution)).toBe(label);
+  });
+
+  it.each([
+    'A family is a group of related genera.',
+    'A (very) small group of genera.',
+    'a [note] lowercase start',
+    'A (adenine). It pairs with thymine.',
+    'C (carbon). It forms four bonds.',
+    'C [H+] rises as the pH falls.',
+  ])('does not treat %j as an answer', solution => {
+    expect(extractCorrectAnswerLabel(solution)).toBeNull();
+  });
+});

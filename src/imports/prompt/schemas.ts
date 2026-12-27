@@ -27,6 +27,11 @@ export const AiQuestionBatchOutputSchema = z.object({
   questions: z.array(AiQuestionBatchItemSchema).min(1),
 });
 
+/** The batch wrapper alone, so entries can be validated one at a time. */
+export const AiQuestionBatchEnvelopeSchema = z.object({
+  questions: z.array(z.unknown()).min(1),
+});
+
 export const AI_QUESTION_OUTPUT_JSON_SHAPE = {
   questionText:
     'string — full question stem in English; keep Mathpix/LaTeX exactly (\\(...\\), \\[...\\], $...$, \\%, \\frac, etc.)',

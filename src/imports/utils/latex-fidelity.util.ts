@@ -50,8 +50,8 @@ export function stripQuestionStemMetadata(stem: string): string {
     .trim();
 }
 
-export function stripLatexToPlain(text: string): string {
-  return text
+export function stripLatexToPlain(text: string, keepCase = false): string {
+  const plain = text
     .replace(/\\[\[\]()]/g, '')
     .replace(/\\%/g, '%')
     .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g, ' ')
@@ -60,8 +60,8 @@ export function stripLatexToPlain(text: string): string {
     .replace(/₹\s*/g, '₹')
     .replace(/\s*%/g, '%')
     .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
+    .trim();
+  return keepCase ? plain : plain.toLowerCase();
 }
 
 function isSamePlainContent(aiText: string, sourceText: string): boolean {

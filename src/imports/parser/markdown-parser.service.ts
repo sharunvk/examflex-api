@@ -24,7 +24,12 @@ export class MarkdownParserService {
       );
     }
 
-    const questionsSection = normalized.substring(0, splitIndex).trim();
+    // "Answer Key" usually sits inside \section*{…}; drop the dangling opener.
+    const questionsSection = normalized
+      .substring(0, splitIndex)
+      .trim()
+      .replace(/\\(?:sub)*section\*?\{$/, '')
+      .trim();
     let solutionsSection = normalized.substring(splitIndex).trim();
 
     solutionsSection = solutionsSection

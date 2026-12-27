@@ -5,6 +5,8 @@ import {
   AiQuestionOutput,
 } from '../types/ai-question-output';
 import {
+  AiQuestionBatchEnvelopeSchema,
+  AiQuestionBatchItemSchema,
   AiQuestionBatchOutputSchema,
   AiQuestionOutputSchema,
 } from '../prompt/schemas';
@@ -26,6 +28,13 @@ export interface AiOutputValidationContext {
   finishReason?: string | null;
   completionTokens?: number | null;
   responseChars?: number;
+}
+
+/** One batch entry that failed the schema, reported instead of failing the batch. */
+export interface InvalidBatchItem {
+  /** Question number the model gave, when it is readable. */
+  number?: number;
+  details: string[];
 }
 
 @Injectable()
@@ -55,18 +64,25 @@ export class AiOutputValidator {
     }
   }
 
+  /**
+   * Without `onInvalid`, one bad entry rejects the whole batch. With it, bad
+   * entries are reported one by one and the valid ones are returned.
+   */
   validateBatch(
     rawJson: string,
     context: AiOutputValidationContext = {},
+    onInvalid?: (item: InvalidBatchItem) => void,
   ): AiQuestionBatchItem[] {
     const parsed = this.parseModelJson(rawJson, context, 'batch');
 
     try {
-      const result = AiQuestionBatchOutputSchema.parse(parsed);
+      const questions = onInvalid
+        ? this.parseBatchItems(parsed, context, onInvalid)
+        : AiQuestionBatchOutputSchema.parse(parsed).questions;
       this.logger.log(
-        `[zod] Batch schema validated ${result.questions.length} question(s)`,
+        `[zod] Batch schema validated ${questions.length} question(s)`,
       );
-      return result.questions;
+      return questions;
     } catch (error) {
       if (error instanceof ZodError) {
         this.logSchemaFailure('batch', context, error);
@@ -80,6 +96,34 @@ export class AiOutputValidator {
 
       throw error;
     }
+  }
+
+  private parseBatchItems(
+    parsed: unknown,
+    context: AiOutputValidationContext,
+    onInvalid: (item: InvalidBatchItem) => void,
+  ): AiQuestionBatchItem[] {
+    const { questions } = AiQuestionBatchEnvelopeSchema.parse(parsed);
+    const valid: AiQuestionBatchItem[] = [];
+
+    for (const entry of questions) {
+      const item = AiQuestionBatchItemSchema.safeParse(entry);
+      if (item.success) {
+        valid.push(item.data);
+        continue;
+      }
+
+      this.logSchemaFailure('batch', context, item.error);
+      const number = (entry as { number?: unknown } | null)?.number;
+      onInvalid({
+        number: typeof number === 'number' ? number : undefined,
+        details: item.error.issues.map(
+          issue => `${issue.path.join('.') || 'root'}: ${issue.message}`,
+        ),
+      });
+    }
+
+    return valid;
   }
 
   private parseModelJson(

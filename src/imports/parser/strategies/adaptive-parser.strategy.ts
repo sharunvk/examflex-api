@@ -9,6 +9,7 @@ import { AdaptiveBoundaryStrategy } from '../boundaries/adaptive-boundary.strate
 import { QuestionBoundaryStrategy } from '../boundaries/question-boundary.strategy';
 import { StructureDetectorService } from '../structure-detector.service';
 import { normalizeDocumentStructure } from '../document-structure.normalizer';
+import { inferSolutionNumberingRegex } from '../infer-solution-numbering';
 import { DocumentStructure } from '../../types/document-structure';
 import { MatchedQuestion } from '../../types/matched-question';
 import { splitInlineAnswerKeyBlocks } from '../inline-answer-key.util';
@@ -222,6 +223,35 @@ export class AdaptiveParserStrategy extends BaseQuestionPaperParser {
             this.logger.warn(
               `[adaptive-parser] Headerless alternate-prefix split: ${questions.length} question(s) + ${solutions.length} solution(s) using ${altSplit.numberingRegex}`,
             );
+          }
+        }
+      }
+
+      // An answers section exists but its numbering differs from the detected
+      // one (e.g. "1: C"), so every answer would be silently dropped.
+      if (solutions.length === 0 && document.solutionsSection.length > 0) {
+        const inferred = inferSolutionNumberingRegex(document.solutionsSection);
+        if (inferred) {
+          const structureWithNumbering: DocumentStructure = {
+            ...structure,
+            solutionPattern: {
+              ...structure.solutionPattern,
+              matchesQuestionNumbering: false,
+              numberingRegex: inferred.regex,
+            },
+          };
+          solutions = this.solutionParser.parse(
+            document.solutionsSection,
+            this.boundaryStrategy.createSolutionBoundary(
+              structureWithNumbering,
+            ),
+          );
+          if (solutions.length > 0) {
+            this.cachedStructure = structureWithNumbering;
+            allWarnings.push({
+              code: 'STRUCTURE_DETECTION',
+              message: `[Structure Detection] Answer numbering inferred from the answers section: ${inferred.regex}`,
+            });
           }
         }
       }

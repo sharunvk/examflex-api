@@ -69,7 +69,7 @@ describe('BusinessValidator', () => {
       ...valid,
       options: [
         { label: 'a', text: 'Same' },
-        { label: 'b', text: 'same' },
+        { label: 'b', text: ' Same ' },
         { label: 'c', text: 'Three' },
         { label: 'd', text: 'Four' },
       ],
@@ -138,5 +138,26 @@ describe('BusinessValidator', () => {
         expect.arrayContaining([expect.stringMatching(/Difficulty/)]),
       );
     }
+  });
+});
+
+describe('BusinessValidator options that differ only by case', () => {
+  it('accepts them', () => {
+    const output = {
+      questionText: 'Which is the proper binomial?',
+      options: [
+        'mangifera indica',
+        'Mangifera Indica',
+        'mangifera Indica',
+        'Mangifera indica',
+      ].map((text, i) => ({ label: 'abcd'[i], text })),
+      correctAnswer: 'd',
+      explanation: 'Capital genus.',
+      difficultyLevel: 'easy' as const,
+    };
+
+    expect(() =>
+      new BusinessValidator().validate(output, NEET_BUSINESS_VALIDATOR_CONFIG),
+    ).not.toThrow();
   });
 });

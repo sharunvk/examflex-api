@@ -85,7 +85,7 @@ export class TagsController {
     description: `
     Retrieves a paginated list of tags.
     Supports filtering by subject and/or topic.
-    Sorted alphabetically by name.
+    Sorted alphabetically by name, or most recently updated first with sortBy=updatedAt.
     
     All query parameters are optional. Default: page=1, limit=10
     `,
@@ -117,6 +117,12 @@ export class TagsController {
     type: String,
     description: 'Filter by topic ID',
     example: '64f123456789abcdef123456',
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    enum: ['name', 'updatedAt'],
+    description: 'name (default, A to Z) or updatedAt (newest first)',
   })
   @ApiResponse({
     status: 200,
@@ -151,6 +157,7 @@ export class TagsController {
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
     @Query('subjectId') subjectId?: string,
     @Query('topicId') topicId?: string,
+    @Query('sortBy') sortBy?: string,
   ): Promise<{
     message: string;
     data: TagResponseDto[];
@@ -161,6 +168,7 @@ export class TagsController {
       limit,
       subjectId,
       topicId,
+      sortBy,
     );
     return {
       message: 'Tags retrieved successfully',

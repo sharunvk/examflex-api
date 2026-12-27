@@ -54,6 +54,18 @@ describe('TagsController', () => {
     expect(result.pagination).toEqual(pagination);
   });
 
+  it('findAll passes the sort order through', async () => {
+    service.findAll.mockResolvedValue({ data: [tag], pagination });
+    await controller.findAll(2, 20, 's1', 't1', 'updatedAt');
+    expect(service.findAll).toHaveBeenCalledWith(
+      2,
+      20,
+      's1',
+      't1',
+      'updatedAt',
+    );
+  });
+
   it('findOne wraps data', async () => {
     service.findOne.mockResolvedValue(tag);
     await expect(controller.findOne('t1')).resolves.toMatchObject({

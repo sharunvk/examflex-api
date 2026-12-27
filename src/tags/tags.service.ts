@@ -89,12 +89,14 @@ export class TagsService {
     limit: number = 10,
     subjectId?: string,
     topicId?: string,
+    sortBy?: string,
   ): Promise<PaginatedTagsResponseDto> {
     const validPage = Math.max(1, page);
     const validLimit = Math.min(Math.max(1, limit), 100);
     const skip = (validPage - 1) * validLimit;
 
-    const query: FilterQuery<Tag> = {};
+    // countDocuments skips the schema's soft-delete hook, so filter here too.
+    const query: FilterQuery<Tag> = { isDeleted: { $ne: true } };
 
     if (subjectId) {
       query.subject = new Types.ObjectId(subjectId);
@@ -107,7 +109,7 @@ export class TagsService {
     const [tags, total] = await Promise.all([
       this.tagModel
         .find(query)
-        .sort({ name: 1 })
+        .sort(sortBy === 'updatedAt' ? { updatedAt: -1, _id: -1 } : { name: 1 })
         .skip(skip)
         .limit(validLimit)
         .exec(),
@@ -157,6 +159,11 @@ export class TagsService {
     updateTagDto: UpdateTagDto,
     actorUserId?: string,
   ): Promise<TagResponseDto> {
+    const name = updateTagDto.name?.trim();
+    if (name === '') {
+      throw new BadRequestException('Tag name cannot be empty');
+    }
+
     // If subject is being updated, validate it exists
     if (updateTagDto.subject) {
       const subject = await this.subjectModel.findById(updateTagDto.subject);
@@ -178,13 +185,13 @@ export class TagsService {
     }
 
     // Check for duplicate if name, subject, or topic is being updated
-    if (updateTagDto.name || updateTagDto.subject || updateTagDto.topic) {
+    if (name || updateTagDto.subject || updateTagDto.topic) {
       const tag = await this.tagModel.findById(id);
       if (!tag) {
         throw new NotFoundException(`Tag with ID "${id}" not found`);
       }
 
-      const checkName = updateTagDto.name || tag.name;
+      const checkName = name || tag.name;
       const checkSubject = updateTagDto.subject
         ? new Types.ObjectId(updateTagDto.subject)
         : tag.subject;
@@ -210,6 +217,12 @@ export class TagsService {
     const updateData: Record<string, unknown> = {
       ...updatedByFields(actorUserId),
     };
+    if (name) {
+      updateData.name = name;
+    }
+    if (typeof updateTagDto.description === 'string') {
+      updateData.description = updateTagDto.description;
+    }
     if (updateTagDto.subject) {
       updateData.subject = new Types.ObjectId(updateTagDto.subject);
     }

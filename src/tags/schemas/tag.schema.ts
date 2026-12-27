@@ -49,8 +49,11 @@ export class Tag {
 
 export const TagSchema = SchemaFactory.createForClass(Tag);
 
-// Compound index for subject + topic + name uniqueness
-TagSchema.index({ subject: 1, topic: 1, name: 1 }, { unique: true });
+// Name is unique per subject + topic among live tags; deleted names can be reused
+TagSchema.index(
+  { subject: 1, topic: 1, name: 1 },
+  { unique: true, partialFilterExpression: { isDeleted: false } },
+);
 
 // Virtual for id field
 TagSchema.virtual('id').get(function () {

@@ -90,6 +90,13 @@ export class FailedQuestionListItemDto {
   @ApiProperty({ example: '507f1f77bcf86cd799439015' })
   uploadId: string;
 
+  @ApiPropertyOptional({
+    example: 'polity-2024.pdf',
+    description:
+      'Original file name of the upload. Returned by the list endpoint; omitted if the upload no longer exists.',
+  })
+  uploadFilename?: string;
+
   @ApiProperty({ example: 3 })
   questionNumber: number;
 

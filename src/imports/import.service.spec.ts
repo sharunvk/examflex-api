@@ -747,7 +747,49 @@ describe('ImportService', () => {
         subjectId: SUBJECT_ID,
       });
       expect(result.items).toHaveLength(1);
+      expect(result.items[0].uploadFilename).toBe('paper.pdf');
       expect(result.pagination.totalPages).toBe(1);
+    });
+
+    it('listFailedQuestions names the file even without subject and topic', async () => {
+      failedQuestionService.listPaginated.mockResolvedValue({
+        docs: [failedDoc],
+        total: 1,
+        page: 1,
+        limit: 10,
+      });
+      questionUploadModel.find.mockResolvedValue([
+        makeUpload({ subject: undefined, topic: undefined }),
+      ]);
+
+      const result = await service.listFailedQuestions();
+      expect(result.items[0].uploadFilename).toBe('paper.pdf');
+    });
+
+    it('listFailedQuestions omits the file name when the upload is gone', async () => {
+      failedQuestionService.listPaginated.mockResolvedValue({
+        docs: [failedDoc],
+        total: 1,
+        page: 1,
+        limit: 10,
+      });
+      questionUploadModel.find.mockResolvedValue([]);
+
+      const result = await service.listFailedQuestions();
+      expect(result.items[0].uploadFilename).toBeUndefined();
+    });
+
+    it('listFailedQuestions skips the upload lookup for an empty page', async () => {
+      failedQuestionService.listPaginated.mockResolvedValue({
+        docs: [],
+        total: 0,
+        page: 1,
+        limit: 10,
+      });
+
+      const result = await service.listFailedQuestions();
+      expect(result.items).toEqual([]);
+      expect(questionUploadModel.find).not.toHaveBeenCalled();
     });
 
     it('getFailedQuestion, deleteFailedQuestion, and importFailedQuestion', async () => {

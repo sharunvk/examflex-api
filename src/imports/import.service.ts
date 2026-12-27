@@ -1447,11 +1447,12 @@ export class ImportService {
       page: validPage,
       limit: validLimit,
     } = await this.failedQuestionService.listPaginated(page, limit, filters);
-    const metadataByUploadId = await this.loadMapperMetadataByUploadIds(docs);
+    const { metadataByUploadId, filenameByUploadId } =
+      await this.loadUploadDetailsByUploadIds(docs);
 
     const items = docs.map(doc => {
       const mapperMetadata = metadataByUploadId.get(doc.uploadId.toString());
-      return this.toFailedQuestionListItem(
+      const item = this.toFailedQuestionListItem(
         doc,
         mapperMetadata ?? {
           subjectId: '',
@@ -1460,6 +1461,11 @@ export class ImportService {
           tagIds: [],
         },
       );
+
+      return {
+        ...item,
+        uploadFilename: filenameByUploadId.get(doc.uploadId.toString()),
+      };
     });
 
     return {
@@ -1736,22 +1742,28 @@ export class ImportService {
     };
   }
 
-  private async loadMapperMetadataByUploadIds(
+  private async loadUploadDetailsByUploadIds(
     docs: FailedQuestionDocument[],
-  ): Promise<Map<string, QuestionMapperMetadata>> {
+  ): Promise<{
+    metadataByUploadId: Map<string, QuestionMapperMetadata>;
+    filenameByUploadId: Map<string, string>;
+  }> {
     const uploadIds = [...new Set(docs.map(doc => doc.uploadId.toString()))];
 
+    const metadataByUploadId = new Map<string, QuestionMapperMetadata>();
+    const filenameByUploadId = new Map<string, string>();
+
     if (uploadIds.length === 0) {
-      return new Map();
+      return { metadataByUploadId, filenameByUploadId };
     }
 
     const uploads = await this.questionUploadModel.find({
       _id: { $in: uploadIds.map(id => new Types.ObjectId(id)) },
     });
 
-    const metadataByUploadId = new Map<string, QuestionMapperMetadata>();
-
     for (const upload of uploads) {
+      filenameByUploadId.set(upload._id.toString(), upload.filename);
+
       if (!upload.subject || !upload.topic) {
         continue;
       }
@@ -1762,7 +1774,7 @@ export class ImportService {
       );
     }
 
-    return metadataByUploadId;
+    return { metadataByUploadId, filenameByUploadId };
   }
 
   private resolveFailedQuestionEditPayload(

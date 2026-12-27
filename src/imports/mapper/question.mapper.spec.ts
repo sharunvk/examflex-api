@@ -302,4 +302,48 @@ describe('QuestionMapper', () => {
     expect(untagged).not.toHaveProperty('tag');
     expect(untagged.tags).toBeUndefined();
   });
+  it('keeps source label order (a-d) and the correct option, even if the model returns options out of order', () => {
+    const extractor = {
+      extractOptionContent: jest.fn().mockReturnValue({
+        text: '',
+        image: null,
+        images: [],
+      }),
+      buildQuestionContent: jest.fn().mockReturnValue({
+        text: 'Statements',
+        image: null,
+        images: [],
+      }),
+      buildExplanationContent: jest.fn().mockReturnValue({
+        text: 'Because',
+        image: null,
+        images: [],
+      }),
+    };
+    const mapper = new QuestionMapper(
+      extractor as unknown as MarkdownImageExtractorService,
+    );
+
+    const mapped = mapper.map(
+      {
+        ...output,
+        options: [
+          { label: 'd', text: 'Both A and B are correct' },
+          { label: 'b', text: 'B is correct' },
+          { label: 'a', text: 'A is correct' },
+          { label: 'c', text: 'C is correct' },
+        ],
+        correctAnswer: 'd',
+      },
+      metadata,
+    );
+
+    expect(mapped.options.map(option => option.en)).toEqual([
+      'A is correct',
+      'B is correct',
+      'C is correct',
+      'Both A and B are correct',
+    ]);
+    expect(mapped.correctAnswer).toBe(mapped.options[3].id);
+  });
 });

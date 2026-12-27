@@ -8,7 +8,7 @@ const CRITICAL_ANSWER_LABEL_RULES = `CRITICAL — answer labels (never violate):
 - Keep every option under the same (a)/(b)/(c)/(d) label it has in the QUESTION BLOCK. Never reorder options. Never move the correct choice onto (a).
 - Set correctAnswer to the lowercase source label of the factually correct option, taken from the SOLUTION BLOCK / answer key (e.g. Sol.12.(c) → "c").
 - Do not default correctAnswer to "a". A run where every question is "a" is wrong unless the source itself marks (a) every time.
-- Do not shuffle labels yourself. The importer reorders saved options after you return JSON.`;
+- Do not shuffle or reorder options. The importer saves them in the exact order and under the exact labels of the source PDF.`;
 
 const CRITICAL_ANSWER_LABEL_CLOSING = `FINAL CHECK — before you output JSON:
 - correctAnswer must match the solution letter for that question.

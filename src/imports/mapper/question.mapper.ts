@@ -33,7 +33,14 @@ export class QuestionMapper {
   ): ImportQuestion {
     const optionIds = new Map<string, string>();
 
-    const options: ImportQuestionOption[] = output.options.map(option => {
+    // Source PDF order is authoritative: options are labelled (a)..(d) in the
+    // PDF, so order them by label regardless of how the model arranged the
+    // array. This keeps "both (a) and (b)"-style options in their PDF slot.
+    const sourceOrderedOptions = [...output.options].sort((left, right) =>
+      left.label.localeCompare(right.label),
+    );
+
+    const options: ImportQuestionOption[] = sourceOrderedOptions.map(option => {
       const id = randomUUID();
       optionIds.set(option.label, id);
 

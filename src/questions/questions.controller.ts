@@ -68,6 +68,7 @@ export class QuestionsController {
   @ApiQuery({ name: 'subjectId', required: false, type: String })
   @ApiQuery({ name: 'topicId', required: false, type: String })
   @ApiQuery({ name: 'examId', required: false, type: String })
+  @ApiQuery({ name: 'tagId', required: false, type: String })
   @ApiQuery({
     name: 'search',
     required: false,
@@ -82,6 +83,7 @@ export class QuestionsController {
     @Query('topicId') topicId?: string,
     @Query('examId') examId?: string,
     @Query('search') search?: string,
+    @Query('tagId') tagId?: string,
   ): Promise<{
     message: string;
     data: QuestionResponseDto[];
@@ -94,6 +96,7 @@ export class QuestionsController {
       topicId,
       examId,
       search,
+      tagId,
     );
     return {
       message: 'Questions retrieved successfully',

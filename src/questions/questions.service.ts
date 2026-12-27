@@ -71,6 +71,7 @@ export class QuestionsService {
     topicId?: string,
     examId?: string,
     search?: string,
+    tagId?: string,
   ): Promise<{ data: QuestionResponseDto[]; pagination: PaginationMetaDto }> {
     const validPage = Math.max(1, page);
     const validLimit = Math.min(Math.max(1, limit), 100);
@@ -95,6 +96,12 @@ export class QuestionsService {
         throw new BadRequestException('Invalid exam ID');
       }
       query.exams = new Types.ObjectId(examId);
+    }
+    if (tagId) {
+      if (!Types.ObjectId.isValid(tagId)) {
+        throw new BadRequestException('Invalid tag ID');
+      }
+      query.tags = new Types.ObjectId(tagId);
     }
     if (search?.trim()) {
       query['questionText.en.text'] = {

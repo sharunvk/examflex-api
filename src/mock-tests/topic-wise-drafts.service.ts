@@ -360,6 +360,7 @@ export class TopicWiseDraftsService {
       exam: dto.exam,
       subject: dto.subject,
       topic: dto.topic,
+      tagIds: dto.tagIds,
       difficultyDistribution: dto.difficultyDistribution,
     });
 

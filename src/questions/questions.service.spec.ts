@@ -236,6 +236,29 @@ describe('QuestionsService', () => {
       );
     });
 
+    it('filters by tag ID', async () => {
+      questionModel.find.mockReturnValue(chain([]));
+      questionModel.countDocuments.mockReturnValue(chain(0));
+      await service.findAll(1, 10, undefined, OID2, undefined, undefined, OID);
+      expect(questionModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({ tags: expect.any(Types.ObjectId) }),
+      );
+    });
+
+    it('throws on invalid tag ID', async () => {
+      await expect(
+        service.findAll(
+          1,
+          10,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'bad',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('ignores blank search terms', async () => {
       questionModel.find.mockReturnValue(chain([]));
       questionModel.countDocuments.mockReturnValue(chain(0));

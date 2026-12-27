@@ -119,6 +119,28 @@ describe('TagsService', () => {
       const result = await service.findAll(1, 10, OID, OID2);
       expect(result.data).toHaveLength(1);
     });
+
+    it('leaves deleted tags out of both the page and the total', async () => {
+      tagModel.find.mockReturnValue(chain([]));
+      tagModel.countDocuments.mockReturnValue(chain(0));
+      await service.findAll();
+      const live = { isDeleted: { $ne: true } };
+      expect(tagModel.find).toHaveBeenCalledWith(live);
+      expect(tagModel.countDocuments).toHaveBeenCalledWith(live);
+    });
+
+    it.each([
+      [undefined, { name: 1 }],
+      ['name', { name: 1 }],
+      ['bogus', { name: 1 }],
+      ['updatedAt', { updatedAt: -1, _id: -1 }],
+    ])('sorts for sortBy=%s', async (sortBy, expected) => {
+      const query = chain([]);
+      tagModel.find.mockReturnValue(query);
+      tagModel.countDocuments.mockReturnValue(chain(0));
+      await service.findAll(1, 10, undefined, undefined, sortBy);
+      expect(query.sort).toHaveBeenCalledWith(expected);
+    });
   });
 
   describe('findOne', () => {
@@ -149,6 +171,32 @@ describe('TagsService', () => {
       await expect(
         service.update(OID, { name: 'Hard', subject: OID, topic: OID2 }),
       ).resolves.toBeDefined();
+    });
+
+    it('saves a new name and description', async () => {
+      tagModel.findById.mockResolvedValue(
+        tagDoc({ name: 'Easy', subject: OID, topic: OID2 }),
+      );
+      tagModel.findOne.mockResolvedValue(null);
+      tagModel.findByIdAndUpdate.mockReturnValue(
+        chain(tagDoc({ name: 'Hard' })),
+      );
+      await service.update(OID, { name: '  Hard  ', description: '' });
+      expect(tagModel.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Hard' }),
+      );
+      expect(tagModel.findByIdAndUpdate).toHaveBeenCalledWith(
+        OID,
+        { name: 'Hard', description: '' },
+        { new: true },
+      );
+    });
+
+    it('rejects a blank name', async () => {
+      await expect(service.update(OID, { name: '   ' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(tagModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
     it('throws when subject is missing', async () => {

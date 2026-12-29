@@ -20,6 +20,8 @@ import { UserRole } from '../common/enums/user-role.enum';
 import { AdminDashboardService } from './admin-dashboard.service';
 import {
   AdminDashboardAttemptsDto,
+  AdminDashboardCounselingDto,
+  AdminDashboardEquationsDto,
   AdminDashboardExamsDto,
   AdminDashboardFailedQuestionsDto,
   AdminDashboardFullMockTestsDto,
@@ -205,5 +207,35 @@ export class AdminDashboardController {
   async getTags(): Promise<{ message: string; data: AdminDashboardTagsDto }> {
     const data = await this.adminDashboardService.getTags();
     return { message: 'Tag dashboard details retrieved successfully', data };
+  }
+
+  @Get('equations')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Active equations by subject and topic' })
+  @ApiOkResponse({ type: AdminDashboardEquationsDto })
+  async getEquations(): Promise<{
+    message: string;
+    data: AdminDashboardEquationsDto;
+  }> {
+    const data = await this.adminDashboardService.getEquations();
+    return {
+      message: 'Equation dashboard details retrieved successfully',
+      data,
+    };
+  }
+
+  @Get('counseling')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Active counseling requests by status' })
+  @ApiOkResponse({ type: AdminDashboardCounselingDto })
+  async getCounseling(): Promise<{
+    message: string;
+    data: AdminDashboardCounselingDto;
+  }> {
+    const data = await this.adminDashboardService.getCounseling();
+    return {
+      message: 'Counseling dashboard details retrieved successfully',
+      data,
+    };
   }
 }

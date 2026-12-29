@@ -31,6 +31,14 @@ import { Exam, ExamSchema } from '../exams/schemas/exam.schema';
 import { Subject, SubjectSchema } from '../subjects/schemas/subject.schema';
 import { Topic, TopicSchema } from '../topics/schemas/topic.schema';
 import { Tag, TagSchema } from '../tags/schemas/tag.schema';
+import {
+  Equation,
+  EquationSchema,
+} from '../equation-book/schemas/equation.schema';
+import {
+  CounselingRequest,
+  CounselingRequestSchema,
+} from '../counseling/schemas/counseling-request.schema';
 
 @Module({
   imports: [
@@ -46,6 +54,8 @@ import { Tag, TagSchema } from '../tags/schemas/tag.schema';
       { name: Subject.name, schema: SubjectSchema },
       { name: Topic.name, schema: TopicSchema },
       { name: Tag.name, schema: TagSchema },
+      { name: Equation.name, schema: EquationSchema },
+      { name: CounselingRequest.name, schema: CounselingRequestSchema },
     ]),
   ],
   controllers: [AdminDashboardController],

@@ -15,6 +15,8 @@ import { Exam } from '../exams/schemas/exam.schema';
 import { Subject } from '../subjects/schemas/subject.schema';
 import { Topic } from '../topics/schemas/topic.schema';
 import { Tag } from '../tags/schemas/tag.schema';
+import { Equation } from '../equation-book/schemas/equation.schema';
+import { CounselingRequest } from '../counseling/schemas/counseling-request.schema';
 import { PaperType } from '../common/enums/paper-type.enum';
 import { UserRole } from '../common/enums/user-role.enum';
 
@@ -46,6 +48,8 @@ describe('AdminDashboardService', () => {
   const subjectModel = createModel();
   const topicModel = createModel();
   const tagModel = createModel();
+  const equationModel = createModel();
+  const counselingModel = createModel();
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -74,6 +78,11 @@ describe('AdminDashboardService', () => {
         { provide: getModelToken(Subject.name), useValue: subjectModel },
         { provide: getModelToken(Topic.name), useValue: topicModel },
         { provide: getModelToken(Tag.name), useValue: tagModel },
+        { provide: getModelToken(Equation.name), useValue: equationModel },
+        {
+          provide: getModelToken(CounselingRequest.name),
+          useValue: counselingModel,
+        },
       ],
     }).compile();
 
@@ -91,6 +100,8 @@ describe('AdminDashboardService', () => {
       subjectModel,
       topicModel,
       tagModel,
+      equationModel,
+      counselingModel,
     ]) {
       model.countDocuments.mockResolvedValue(0);
       model.aggregate.mockResolvedValue([]);
@@ -136,6 +147,8 @@ describe('AdminDashboardService', () => {
       subjects: 0,
       topics: 0,
       tags: 0,
+      activeEquations: 0,
+      activeCounselingRequests: 0,
     });
   });
 
@@ -344,6 +357,94 @@ describe('AdminDashboardService', () => {
       name: 'formula',
       subjectName: 'Physics',
       topicName: 'Optics',
+    });
+  });
+
+  const activeCounseling = {
+    status: { $in: ['booked', 'acknowledged', 'responded'] },
+  };
+
+  it('counts only active non-deleted equations', async () => {
+    equationModel.countDocuments.mockResolvedValue(9);
+    const summary = await service.getSummary();
+    expect(summary.activeEquations).toBe(9);
+    expect(equationModel.countDocuments).toHaveBeenCalledWith({
+      isActive: true,
+      isDeleted: { $ne: true },
+    });
+  });
+
+  it('counts counseling requests that are not yet completed', async () => {
+    counselingModel.countDocuments.mockResolvedValue(6);
+    const summary = await service.getSummary();
+    expect(summary.activeCounselingRequests).toBe(6);
+    expect(counselingModel.countDocuments).toHaveBeenCalledWith(
+      activeCounseling,
+    );
+  });
+
+  it('groups active equations by subject and topic', async () => {
+    equationModel.countDocuments.mockResolvedValue(3);
+    equationModel.aggregate.mockResolvedValue([
+      {
+        subjectId: 's1',
+        subjectName: 'Physics',
+        topicId: 't1',
+        topicName: 'Optics',
+        count: 2,
+      },
+      {},
+    ]);
+
+    const result = await service.getEquations();
+
+    expect(equationModel.aggregate.mock.calls[0][0][0]).toEqual({
+      $match: { isActive: true, isDeleted: { $ne: true } },
+    });
+    expect(result).toEqual({
+      totalActive: 3,
+      bySubjectAndTopic: [
+        {
+          subjectId: 's1',
+          subjectName: 'Physics',
+          topicId: 't1',
+          topicName: 'Optics',
+          count: 2,
+        },
+        {
+          subjectId: '',
+          subjectName: 'Unassigned',
+          topicId: undefined,
+          topicName: 'Unassigned',
+          count: 0,
+        },
+      ],
+    });
+  });
+
+  it('breaks active counseling requests down by status in order', async () => {
+    counselingModel.countDocuments.mockResolvedValue(3);
+    counselingModel.aggregate.mockResolvedValue([
+      { _id: 'responded', count: 1 },
+      { _id: 'booked', count: 2 },
+    ]);
+
+    const result = await service.getCounseling();
+
+    expect(counselingModel.countDocuments).toHaveBeenCalledWith(
+      activeCounseling,
+    );
+    expect(counselingModel.aggregate).toHaveBeenCalledWith([
+      { $match: activeCounseling },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
+    expect(result).toEqual({
+      totalActive: 3,
+      byStatus: [
+        { name: 'booked', count: 2 },
+        { name: 'acknowledged', count: 0 },
+        { name: 'responded', count: 1 },
+      ],
     });
   });
 });

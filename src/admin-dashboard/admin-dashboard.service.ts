@@ -34,7 +34,18 @@ import { Subject, SubjectDocument } from '../subjects/schemas/subject.schema';
 import { Topic, TopicDocument } from '../topics/schemas/topic.schema';
 import { Tag, TagDocument } from '../tags/schemas/tag.schema';
 import {
+  Equation,
+  EquationDocument,
+} from '../equation-book/schemas/equation.schema';
+import {
+  CounselingRequest,
+  CounselingRequestDocument,
+} from '../counseling/schemas/counseling-request.schema';
+import { ACTIVE_COUNSELING_STATUSES } from '../counseling/enums/counseling-request-status.enum';
+import {
   AdminDashboardAttemptsDto,
+  AdminDashboardCounselingDto,
+  AdminDashboardEquationsDto,
   AdminDashboardExamsDto,
   AdminDashboardFailedQuestionsDto,
   AdminDashboardFullMockTestsDto,
@@ -48,12 +59,16 @@ import {
   AdminDashboardUsersDto,
   AttemptExamRowDto,
   NamedCountDto,
+  QuestionSubjectTopicRowDto,
 } from './dto/admin-dashboard.dto';
 
 const NOT_DELETED = { isDeleted: { $ne: true } };
 const ACTIVE = { isActive: true, ...NOT_DELETED };
 const LEARNER = { role: UserRole.USER, ...NOT_DELETED };
 const IN_PROGRESS_STATUSES = ['IN_PROGRESS', 'PAUSED'];
+const ACTIVE_COUNSELING = {
+  status: { $in: [...ACTIVE_COUNSELING_STATUSES] },
+};
 
 export function formatDurationLabel(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds || 0));
@@ -86,6 +101,10 @@ export class AdminDashboardService {
     private readonly subjectModel: Model<SubjectDocument>,
     @InjectModel(Topic.name) private readonly topicModel: Model<TopicDocument>,
     @InjectModel(Tag.name) private readonly tagModel: Model<TagDocument>,
+    @InjectModel(Equation.name)
+    private readonly equationModel: Model<EquationDocument>,
+    @InjectModel(CounselingRequest.name)
+    private readonly counselingModel: Model<CounselingRequestDocument>,
   ) {}
 
   async getSummary(): Promise<AdminDashboardSummaryDto> {
@@ -101,6 +120,8 @@ export class AdminDashboardService {
       subjects,
       topics,
       tags,
+      activeEquations,
+      activeCounselingRequests,
     ] = await Promise.all([
       this.userModel.countDocuments({ ...LEARNER, isActive: true }),
       this.questionModel.countDocuments(ACTIVE),
@@ -122,6 +143,8 @@ export class AdminDashboardService {
       this.subjectModel.countDocuments(ACTIVE),
       this.topicModel.countDocuments(ACTIVE),
       this.tagModel.countDocuments(ACTIVE),
+      this.equationModel.countDocuments(ACTIVE),
+      this.counselingModel.countDocuments(ACTIVE_COUNSELING),
     ]);
 
     return {
@@ -136,6 +159,8 @@ export class AdminDashboardService {
       subjects,
       topics,
       tags,
+      activeEquations,
+      activeCounselingRequests,
     };
   }
 
@@ -189,13 +214,9 @@ export class AdminDashboardService {
         difficulty: row._id || 'unspecified',
         count: row.count,
       })),
-      bySubjectAndTopic: grouped.map((row: Record<string, unknown>) => ({
-        subjectId: String(row.subjectId ?? ''),
-        subjectName: String(row.subjectName || 'Unassigned'),
-        topicId: row.topicId ? String(row.topicId) : undefined,
-        topicName: String(row.topicName || 'Unassigned'),
-        count: Number(row.count) || 0,
-      })),
+      bySubjectAndTopic: grouped.map((row: Record<string, unknown>) =>
+        this.toSubjectTopicRow(row),
+      ),
     };
   }
 
@@ -547,6 +568,52 @@ export class AdminDashboardService {
             | undefined) || 'Unassigned',
         topicName: (row.topicDoc as { name?: string } | undefined)?.name,
       })),
+    };
+  }
+
+  async getEquations(): Promise<AdminDashboardEquationsDto> {
+    const [totalActive, grouped] = await Promise.all([
+      this.equationModel.countDocuments(ACTIVE),
+      this.equationModel.aggregate<Record<string, unknown>>(
+        this.subjectTopicPipeline(),
+      ),
+    ]);
+
+    return {
+      totalActive,
+      bySubjectAndTopic: grouped.map(row => this.toSubjectTopicRow(row)),
+    };
+  }
+
+  /** Counts only: no requester details leave this endpoint. */
+  async getCounseling(): Promise<AdminDashboardCounselingDto> {
+    const [totalActive, grouped] = await Promise.all([
+      this.counselingModel.countDocuments(ACTIVE_COUNSELING),
+      this.counselingModel.aggregate<{ _id: string; count: number }>([
+        { $match: ACTIVE_COUNSELING },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    return {
+      totalActive,
+      // Lifecycle order, with a zero row for statuses that have no requests.
+      byStatus: ACTIVE_COUNSELING_STATUSES.map(status => ({
+        name: status,
+        count: grouped.find(row => row._id === status)?.count ?? 0,
+      })),
+    };
+  }
+
+  private toSubjectTopicRow(
+    row: Record<string, unknown>,
+  ): QuestionSubjectTopicRowDto {
+    return {
+      subjectId: String(row.subjectId ?? ''),
+      subjectName: String(row.subjectName || 'Unassigned'),
+      topicId: row.topicId ? String(row.topicId) : undefined,
+      topicName: String(row.topicName || 'Unassigned'),
+      count: Number(row.count) || 0,
     };
   }
 

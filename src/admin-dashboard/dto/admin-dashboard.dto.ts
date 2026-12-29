@@ -33,6 +33,12 @@ export class AdminDashboardSummaryDto {
 
   @ApiProperty()
   tags: number;
+
+  @ApiProperty()
+  activeEquations: number;
+
+  @ApiProperty({ description: 'Booked, acknowledged, or responded requests' })
+  activeCounselingRequests: number;
 }
 
 export class NamedCountDto {
@@ -276,4 +282,20 @@ export class AdminDashboardTagsDto {
 
   @ApiProperty({ type: [TagRowDto] })
   rows: TagRowDto[];
+}
+
+export class AdminDashboardEquationsDto {
+  @ApiProperty()
+  totalActive: number;
+
+  @ApiProperty({ type: [QuestionSubjectTopicRowDto] })
+  bySubjectAndTopic: QuestionSubjectTopicRowDto[];
+}
+
+export class AdminDashboardCounselingDto {
+  @ApiProperty()
+  totalActive: number;
+
+  @ApiProperty({ type: [NamedCountDto] })
+  byStatus: NamedCountDto[];
 }

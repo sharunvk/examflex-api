@@ -19,6 +19,8 @@ describe('AdminDashboardController', () => {
     getSubjects: jest.fn(),
     getTopics: jest.fn(),
     getTags: jest.fn(),
+    getEquations: jest.fn(),
+    getCounseling: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -55,6 +57,8 @@ describe('AdminDashboardController', () => {
     adminDashboardService.getSubjects.mockResolvedValue({ totalActive: 0 });
     adminDashboardService.getTopics.mockResolvedValue({ totalActive: 0 });
     adminDashboardService.getTags.mockResolvedValue({ totalActive: 0 });
+    adminDashboardService.getEquations.mockResolvedValue({ totalActive: 2 });
+    adminDashboardService.getCounseling.mockResolvedValue({ totalActive: 4 });
 
     await expect(controller.getSummary()).resolves.toMatchObject({
       data: { attempts: 1 },
@@ -91,6 +95,12 @@ describe('AdminDashboardController', () => {
     });
     await expect(controller.getTags()).resolves.toMatchObject({
       data: { totalActive: 0 },
+    });
+    await expect(controller.getEquations()).resolves.toMatchObject({
+      data: { totalActive: 2 },
+    });
+    await expect(controller.getCounseling()).resolves.toMatchObject({
+      data: { totalActive: 4 },
     });
   });
 });

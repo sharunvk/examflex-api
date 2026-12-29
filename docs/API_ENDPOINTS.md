@@ -119,6 +119,8 @@ Base path: `/admin/dashboard`
 - **GET** `/admin/dashboard/subjects` — subjects with topic counts
 - **GET** `/admin/dashboard/topics` — topics grouped by subject
 - **GET** `/admin/dashboard/tags` — tags grouped by subject
+- **GET** `/admin/dashboard/equations` — active equations by subject/topic
+- **GET** `/admin/dashboard/counseling` — active (booked, acknowledged, responded) counseling requests by status; counts only
 
 ## Sample Test Data
 The application includes sample users:
